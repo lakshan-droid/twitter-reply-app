@@ -1815,25 +1815,25 @@ dialog.app-dialog[open] {
    DARK MODE THEME ([data-theme="dark"])
    ========================================================= */
 [data-theme="dark"] {
-  --bg: #080a0e;
-  --surface: #12151d;
-  --surface-card: #1a1f2b;
-  --surface-card-hover: #212736;
-  --surface-subtle: #181d27;
-  --surface-muted: #262d3d;
-  --ink: #f3f4f6;
-  --ink-secondary: #cbd5e1;
-  --muted: #94a3b8;
-  --line: #262c3d;
-  --line-strong: #374058;
+  --bg: #050505;
+  --surface: #111111;
+  --surface-card: #1c1c1c;
+  --surface-card-hover: #252525;
+  --surface-subtle: #161616;
+  --surface-muted: #262626;
+  --ink: #f5f5f5;
+  --ink-secondary: #d4d4d4;
+  --muted: #a3a3a3;
+  --line: #262626;
+  --line-strong: #3a3a3a;
   --coral-soft: rgba(255, 90, 38, 0.16);
   --green-soft: rgba(22, 163, 74, 0.18);
   --amber-soft: rgba(217, 119, 6, 0.18);
   --indigo-soft: rgba(79, 70, 229, 0.22);
   --red-soft: rgba(220, 38, 38, 0.18);
-  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
-  --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.72);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.65);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.8);
 }
 
 [data-theme="dark"] body,
