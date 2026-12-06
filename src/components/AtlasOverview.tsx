@@ -4,6 +4,7 @@ import {
   ArrowRight,
   ArrowUpRight,
   CheckCircle2,
+  ChevronDown,
   Clock,
   ExternalLink,
   Eye,
@@ -29,7 +30,6 @@ import {
   formatCountdown,
 } from '../utils/replyHelpers';
 import { DotMatrixNumber } from './DotMatrixNumber';
-import { TeamEngagementsBox } from './TeamEngagementsBox';
 
 interface AtlasOverviewProps {
   posts: TweetPost[];
@@ -63,6 +63,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onApproveAndPost,
 }) => {
   const [selectedId, setSelectedId] = useState<number>(posts[0]?.id ?? 1);
+  const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [commentType, setCommentType] = useState<string>('insight');
   const [drafts, setDrafts] = useState<Record<number, { text: string; account: string }>>({});
 
@@ -332,27 +333,118 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
                   <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.5 }}>{post.text}</p>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)', borderTop: '1px solid var(--line)', paddingTop: 8, gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)', borderTop: '1px solid var(--line)', paddingTop: 8 }}>
                     <div style={{ display: 'flex', gap: 12 }}>
                       <span><MessageCircle size={12} style={{ verticalAlign: '-2px' }} /> {post.replies}</span>
                       <span><Repeat2 size={12} style={{ verticalAlign: '-2px' }} /> {post.reposts}</span>
                       <span><Heart size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.likes)}</span>
                       <span><Eye size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.views)}</span>
                     </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-                      {post.engagements && post.engagements.length > 0 ? (
-                        post.engagements.map((eng) => (
-                          <span
-                            key={eng.id}
-                            className={`status-pill ${eng.status === 'Replied' ? 'replied' : 'claimed'}`}
-                            style={{ fontSize: 10.5 }}
-                            title={`${teamMembers[eng.userId]?.name} on ${eng.account}: ${eng.replyPreview}`}
-                          >
-                            {teamMembers[eng.userId]?.initials} · {eng.account} ({eng.status})
-                          </span>
-                        ))
-                      ) : (
-                        <span>{postOwner ? `Owner: ${postOwner.name}` : 'No team replies yet'}</span>
+                    <div
+                      className="assignee-dropdown-wrap"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      <button
+                        type="button"
+                        className="assignee-dropdown-btn"
+                        aria-expanded={openDropdownId === post.id}
+                        onClick={() =>
+                          setOpenDropdownId((prev) => (prev === post.id ? null : post.id))
+                        }
+                      >
+                        {postOwner ? (
+                          <>
+                            <span
+                              className="actor-avatar"
+                              style={{
+                                width: 18,
+                                height: 18,
+                                fontSize: 9,
+                                background: postOwner.avatarColor,
+                              }}
+                            >
+                              {postOwner.initials}
+                            </span>
+                            <span>{postOwner.name}</span>
+                          </>
+                        ) : (
+                          <span>Unclaimed</span>
+                        )}
+                        <ChevronDown size={12} />
+                      </button>
+
+                      {openDropdownId === post.id && (
+                        <div className="assignee-dropdown-menu" role="region" aria-label="Tweet assignee details">
+                          <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                            CHOSEN BY / STATUS
+                          </div>
+                          {postOwner ? (
+                            <div className="assignee-menu-row" style={{ background: 'var(--surface-subtle)' }}>
+                              <span
+                                className="actor-avatar"
+                                style={{ width: 26, height: 26, fontSize: 10, background: postOwner.avatarColor }}
+                              >
+                                {postOwner.initials}
+                              </span>
+                              <div style={{ minWidth: 0, flex: 1 }}>
+                                <div style={{ fontWeight: 700, color: 'var(--ink)' }}>{postOwner.name}</div>
+                                <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                  {postOwner.roleTitle} · {post.status}
+                                </div>
+                              </div>
+                            </div>
+                          ) : (
+                            <div style={{ fontSize: 12, color: 'var(--muted)', padding: '4px 2px 8px' }}>
+                              No team member has chosen this tweet yet.
+                            </div>
+                          )}
+
+                          {post.approverId !== undefined && (
+                            <div style={{ fontSize: 11.5, color: 'var(--green)', padding: '6px 4px 0', fontWeight: 600 }}>
+                              Approved by {teamMembers[post.approverId]?.name}
+                            </div>
+                          )}
+
+                          <div style={{ display: 'flex', gap: 6, marginTop: 8 }}>
+                            {post.status === 'New' && (
+                              <button
+                                type="button"
+                                className="btn dark"
+                                style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', fontSize: 11.5 }}
+                                onClick={() => {
+                                  onClaim(post.id);
+                                  setOpenDropdownId(null);
+                                }}
+                              >
+                                Claim for me
+                              </button>
+                            )}
+                            {post.status === 'Claimed' && post.ownerId === actor.id && (
+                              <button
+                                type="button"
+                                className="btn"
+                                style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', fontSize: 11.5 }}
+                                onClick={() => {
+                                  onRelease(post.id);
+                                  setOpenDropdownId(null);
+                                }}
+                              >
+                                Release
+                              </button>
+                            )}
+                            <button
+                              type="button"
+                              className="btn"
+                              style={{ flex: 1, justifyContent: 'center', padding: '5px 8px', fontSize: 11.5 }}
+                              onClick={() => {
+                                setSelectedId(post.id);
+                                setOpenDropdownId(null);
+                              }}
+                            >
+                              Open
+                            </button>
+                          </div>
+                        </div>
                       )}
                     </div>
                   </div>
@@ -393,11 +485,6 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               <div style={{ background: 'var(--surface-subtle)', border: '1px solid var(--line)', borderRadius: 12, padding: 12, fontSize: 13 }}>
                 {selectedPost.text}
               </div>
-
-              <TeamEngagementsBox
-                engagements={selectedPost.engagements}
-                teamMembers={teamMembers}
-              />
 
               <div style={{ background: 'var(--coral-soft)', border: '1px solid #ffd5c8', borderRadius: 12, padding: 12 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#b9380f', marginBottom: 4 }}>

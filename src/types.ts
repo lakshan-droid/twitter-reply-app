@@ -65,16 +65,6 @@ export interface WatchlistAccount {
   enabled: boolean;
 }
 
-export interface TweetEngagement {
-  id: string;
-  userId: number;
-  account: string;
-  commentType: string;
-  status: 'Drafting' | 'Pending approval' | 'Replied';
-  replyPreview: string;
-  time: string;
-}
-
 export interface TweetPost {
   id: number;
   authorName: string;
@@ -110,7 +100,6 @@ export interface TweetPost {
   lane?: 'API' | 'X hand-off' | 'Manual';
   checkin1h?: string;
   checkin24h?: string;
-  engagements?: TweetEngagement[];
 }
 
 export interface AuditEvent {

@@ -1,7 +1,8 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
+  ChevronDown,
   ExternalLink,
   Eye,
   Heart,
@@ -71,6 +72,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenAddModal,
   savedIds,
 }) => {
+  const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const newCount = posts.filter((p) => p.status === 'New').length;
   const inProgressCount = posts.filter(
     (p) => p.status === 'Claimed' || p.status === 'Approved' || p.status === 'Verifying'
@@ -323,25 +325,65 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           {post.status}
                         </span>
                       </td>
-                      <td style={{ fontSize: 12 }}>
-                        {post.engagements && post.engagements.length > 0 ? (
-                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                            {post.engagements.map((eng) => (
-                              <span
-                                key={eng.id}
-                                className={`status-pill ${eng.status === 'Replied' ? 'replied' : 'claimed'}`}
-                                style={{ fontSize: 10.5 }}
-                                title={`${teamMembers[eng.userId]?.name} on ${eng.account}: ${eng.replyPreview}`}
-                              >
-                                {teamMembers[eng.userId]?.initials} · {eng.account}
-                              </span>
-                            ))}
-                          </div>
-                        ) : owner ? (
-                          owner.name
-                        ) : (
-                          <span style={{ color: 'var(--muted)' }}>—</span>
-                        )}
+                      <td style={{ fontSize: 12 }} onClick={(e) => e.stopPropagation()}>
+                        <div className="assignee-dropdown-wrap">
+                          <button
+                            type="button"
+                            className="assignee-dropdown-btn"
+                            aria-expanded={openDropdownId === post.id}
+                            onClick={() =>
+                              setOpenDropdownId((prev) => (prev === post.id ? null : post.id))
+                            }
+                          >
+                            {owner ? (
+                              <>
+                                <span
+                                  className="actor-avatar"
+                                  style={{ width: 18, height: 18, fontSize: 9, background: owner.avatarColor }}
+                                >
+                                  {owner.initials}
+                                </span>
+                                <span>{owner.name}</span>
+                              </>
+                            ) : (
+                              <span>Unclaimed</span>
+                            )}
+                            <ChevronDown size={12} />
+                          </button>
+
+                          {openDropdownId === post.id && (
+                            <div className="assignee-dropdown-menu" role="region" aria-label="Tweet assignee details">
+                              <div style={{ fontSize: 11, fontWeight: 700, color: 'var(--muted)', marginBottom: 6 }}>
+                                CHOSEN BY
+                              </div>
+                              {owner ? (
+                                <div className="assignee-menu-row" style={{ background: 'var(--surface-subtle)' }}>
+                                  <span
+                                    className="actor-avatar"
+                                    style={{ width: 26, height: 26, fontSize: 10, background: owner.avatarColor }}
+                                  >
+                                    {owner.initials}
+                                  </span>
+                                  <div>
+                                    <div style={{ fontWeight: 700 }}>{owner.name}</div>
+                                    <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                                      {owner.roleTitle} · {post.status}
+                                    </div>
+                                  </div>
+                                </div>
+                              ) : (
+                                <div style={{ fontSize: 12, color: 'var(--muted)', padding: '2px 0 6px' }}>
+                                  Nobody has chosen this tweet yet.
+                                </div>
+                              )}
+                              {post.approverId !== undefined && (
+                                <div style={{ fontSize: 11.5, color: 'var(--green)', paddingTop: 6, fontWeight: 600 }}>
+                                  Approved by {teamMembers[post.approverId]?.name}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <a

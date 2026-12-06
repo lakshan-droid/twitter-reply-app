@@ -1760,3 +1760,51 @@ dialog.app-dialog[open] {
     transform: scale(1) translateY(0);
   }
 }
+
+/* Tweet Assignee Dropdown Button & Panel */
+.assignee-dropdown-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.assignee-dropdown-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.assignee-dropdown-btn:hover {
+  border-color: var(--coral);
+  background: var(--coral-soft);
+}
+
+.assignee-dropdown-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 6px);
+  min-width: 230px;
+  background: #ffffff;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+  padding: 10px;
+  box-shadow: var(--shadow-lg);
+  z-index: 30;
+  animation: pageFadeSlide 0.16s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.assignee-menu-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-size: 12px;
+}
