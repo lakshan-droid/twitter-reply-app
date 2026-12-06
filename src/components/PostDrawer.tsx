@@ -22,6 +22,7 @@ import {
   formatCompactNumber,
   formatCountdown,
 } from '../utils/replyHelpers';
+import { TeamEngagementsBox } from './TeamEngagementsBox';
 
 const COMMENT_TYPES = [
   {
@@ -197,6 +198,11 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               {formatCompactNumber(post.views)} Views
             </div>
           </div>
+
+          <TeamEngagementsBox
+            engagements={post.engagements}
+            teamMembers={teamMembers}
+          />
 
           {/* Why it's viral + AI Brand Voice Suggestions */}
           <div

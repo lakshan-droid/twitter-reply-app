@@ -180,6 +180,17 @@ export const INITIAL_POSTS: TweetPost[] = [
     eligibleForApi: false,
     replyAccount: '@company_official',
     lockUntil: 0,
+    engagements: [
+      {
+        id: 'eng-1',
+        userId: 3,
+        account: '@company_labs',
+        commentType: 'Technical Insight',
+        status: 'Drafting',
+        replyPreview: 'Testing automated schema validation + type-checks at the boundary...',
+        time: '5m ago',
+      },
+    ],
   },
   {
     id: 2,
@@ -213,6 +224,18 @@ export const INITIAL_POSTS: TweetPost[] = [
     lockUntil: 0,
     draftText:
       'Streaming frame extraction + caching embeddings for static assets cut our p95 multimodal latency by 42%. Happy to share our benchmark notes!',
+    engagements: [
+      {
+        id: 'eng-2',
+        userId: 1,
+        account: '@company_official',
+        commentType: 'Benchmark / Data',
+        status: 'Pending approval',
+        replyPreview:
+          'Streaming frame extraction + caching embeddings for static assets cut our p95 multimodal latency by 42%.',
+        time: '12m ago',
+      },
+    ],
   },
   {
     id: 3,
@@ -315,6 +338,28 @@ export const INITIAL_POSTS: TweetPost[] = [
     lane: 'X hand-off',
     checkin1h: '+184 likes · 12.4K impressions',
     checkin24h: 'Scheduled in 21h',
+    engagements: [
+      {
+        id: 'eng-5',
+        userId: 2,
+        account: '@company_official',
+        commentType: 'Technical Insight',
+        status: 'Replied',
+        replyPreview:
+          'Tight feedback loops and reading every diff are what separate shipping reliable AI features from debugging mystery regressions.',
+        time: 'Today, 6:12 PM',
+      },
+      {
+        id: 'eng-5b',
+        userId: 0,
+        account: '@company_labs',
+        commentType: 'Agree & Expand',
+        status: 'Replied',
+        replyPreview:
+          'Also pairing small PRs with deterministic evals keeps velocity high without regressions.',
+        time: 'Today, 6:28 PM',
+      },
+    ],
   },
 ];
 

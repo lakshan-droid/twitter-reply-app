@@ -324,7 +324,24 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </span>
                       </td>
                       <td style={{ fontSize: 12 }}>
-                        {owner ? owner.name : <span style={{ color: 'var(--muted)' }}>—</span>}
+                        {post.engagements && post.engagements.length > 0 ? (
+                          <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                            {post.engagements.map((eng) => (
+                              <span
+                                key={eng.id}
+                                className={`status-pill ${eng.status === 'Replied' ? 'replied' : 'claimed'}`}
+                                style={{ fontSize: 10.5 }}
+                                title={`${teamMembers[eng.userId]?.name} on ${eng.account}: ${eng.replyPreview}`}
+                              >
+                                {teamMembers[eng.userId]?.initials} · {eng.account}
+                              </span>
+                            ))}
+                          </div>
+                        ) : owner ? (
+                          owner.name
+                        ) : (
+                          <span style={{ color: 'var(--muted)' }}>—</span>
+                        )}
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
                         <a

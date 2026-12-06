@@ -29,6 +29,7 @@ import {
   formatCountdown,
 } from '../utils/replyHelpers';
 import { DotMatrixNumber } from './DotMatrixNumber';
+import { TeamEngagementsBox } from './TeamEngagementsBox';
 
 interface AtlasOverviewProps {
   posts: TweetPost[];
@@ -331,14 +332,29 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
                   <p style={{ margin: '0 0 10px', fontSize: 13, lineHeight: 1.5 }}>{post.text}</p>
 
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)', borderTop: '1px solid var(--line)', paddingTop: 8 }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', fontSize: 11.5, color: 'var(--muted)', borderTop: '1px solid var(--line)', paddingTop: 8, gap: 8, flexWrap: 'wrap' }}>
                     <div style={{ display: 'flex', gap: 12 }}>
                       <span><MessageCircle size={12} style={{ verticalAlign: '-2px' }} /> {post.replies}</span>
                       <span><Repeat2 size={12} style={{ verticalAlign: '-2px' }} /> {post.reposts}</span>
                       <span><Heart size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.likes)}</span>
                       <span><Eye size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.views)}</span>
                     </div>
-                    <span>{postOwner ? `Owner: ${postOwner.name}` : 'Unclaimed'}</span>
+                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                      {post.engagements && post.engagements.length > 0 ? (
+                        post.engagements.map((eng) => (
+                          <span
+                            key={eng.id}
+                            className={`status-pill ${eng.status === 'Replied' ? 'replied' : 'claimed'}`}
+                            style={{ fontSize: 10.5 }}
+                            title={`${teamMembers[eng.userId]?.name} on ${eng.account}: ${eng.replyPreview}`}
+                          >
+                            {teamMembers[eng.userId]?.initials} · {eng.account} ({eng.status})
+                          </span>
+                        ))
+                      ) : (
+                        <span>{postOwner ? `Owner: ${postOwner.name}` : 'No team replies yet'}</span>
+                      )}
+                    </div>
                   </div>
                 </article>
               );
@@ -377,6 +393,11 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               <div style={{ background: 'var(--surface-subtle)', border: '1px solid var(--line)', borderRadius: 12, padding: 12, fontSize: 13 }}>
                 {selectedPost.text}
               </div>
+
+              <TeamEngagementsBox
+                engagements={selectedPost.engagements}
+                teamMembers={teamMembers}
+              />
 
               <div style={{ background: 'var(--coral-soft)', border: '1px solid #ffd5c8', borderRadius: 12, padding: 12 }}>
                 <div style={{ fontSize: 12, fontWeight: 700, color: '#b9380f', marginBottom: 4 }}>

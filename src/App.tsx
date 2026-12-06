@@ -262,6 +262,18 @@ export function App() {
             replyAccount: d.account,
             lockUntil: 0,
             rejectionReason: undefined,
+            engagements: [
+              ...(p.engagements || []).filter((e) => e.userId !== actorId),
+              {
+                id: `eng-${Date.now()}`,
+                userId: actorId,
+                account: d.account,
+                commentType: 'Reply Draft',
+                status: 'Pending approval',
+                replyPreview: d.text.trim(),
+                time: 'Just now',
+              },
+            ],
           }
           : p
       )
@@ -293,6 +305,18 @@ export function App() {
             proofUrl: `https://x.com/${p.replyAccount.slice(1)}/status/${Date.now()}`,
             checkin1h: 'Scheduled in 1h',
             checkin24h: 'Scheduled in 24h',
+            engagements: [
+              ...(p.engagements || []).filter((e) => e.userId !== (p.ownerId ?? actorId)),
+              {
+                id: `eng-${Date.now()}`,
+                userId: p.ownerId ?? actorId,
+                account: p.replyAccount,
+                commentType: 'Approved Reply',
+                status: 'Replied',
+                replyPreview: finalText,
+                time: doneTime,
+              },
+            ],
           }
           : p
       )
@@ -508,6 +532,18 @@ export function App() {
                       replyAccount: account,
                       lockUntil: 0,
                       rejectionReason: undefined,
+                      engagements: [
+                        ...(p.engagements || []).filter((e) => e.userId !== actorId),
+                        {
+                          id: `eng-${Date.now()}`,
+                          userId: actorId,
+                          account,
+                          commentType: 'Reply Draft',
+                          status: 'Pending approval',
+                          replyPreview: text.trim(),
+                          time: 'Just now',
+                        },
+                      ],
                     }
                     : p
                 )
