@@ -433,10 +433,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           post.avatarTone === 'coral'
                             ? 'var(--coral)'
                             : post.avatarTone === 'emerald'
-                            ? '#0f766e'
-                            : post.avatarTone === 'indigo'
-                            ? '#4f46e5'
-                            : '#14161a',
+                              ? '#0f766e'
+                              : post.avatarTone === 'indigo'
+                                ? '#4f46e5'
+                                : '#14161a',
                       }}
                     >
                       {post.initials}

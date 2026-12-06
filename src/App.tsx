@@ -486,35 +486,13 @@ export function App() {
             posts={posts}
             actor={actor}
             teamMembers={TEAM_MEMBERS}
-            accounts={CONNECTED_ACCOUNTS}
             adminSettings={adminSettings}
-            nowMs={nowMs}
             onNavigate={setActivePage}
+            onOpenPost={(id) => setDrawerPostId(id)}
             onOpenCommandPalette={() => setCmdOpen(true)}
             onOpenAddModal={() => setAddModalOpen(true)}
             onClaim={handleClaim}
             onRelease={handleRelease}
-            onSubmitForApproval={(postId, text, account) => {
-              const post = posts.find((p) => p.id === postId);
-              if (!post || !text.trim()) return;
-              setPosts((prev) =>
-                prev.map((p) =>
-                  p.id === postId
-                    ? {
-                      ...p,
-                      ownerId: actorId,
-                      status: 'Pending approval',
-                      draftText: text.trim(),
-                      replyAccount: account,
-                      lockUntil: 0,
-                      rejectionReason: undefined,
-                    }
-                    : p
-                )
-              );
-              pushAudit('Submitted draft for approval', `${post.authorName} (#${post.id})`, account);
-              notify('Draft submitted to Approval Queue');
-            }}
             onApproveAndPost={handleApproveAndPost}
           />
         )}
