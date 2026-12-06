@@ -1815,28 +1815,30 @@ dialog.app-dialog[open] {
    DARK MODE THEME ([data-theme="dark"])
    ========================================================= */
 [data-theme="dark"] {
-  --bg: #0c0e12;
-  --surface: #14171f;
-  --surface-subtle: #1b1f2a;
-  --surface-muted: #242937;
+  --bg: #080a0e;
+  --surface: #12151d;
+  --surface-card: #1a1f2b;
+  --surface-card-hover: #212736;
+  --surface-subtle: #181d27;
+  --surface-muted: #262d3d;
   --ink: #f3f4f6;
   --ink-secondary: #cbd5e1;
   --muted: #94a3b8;
-  --line: #262b38;
-  --line-strong: #353c4e;
+  --line: #262c3d;
+  --line-strong: #374058;
   --coral-soft: rgba(255, 90, 38, 0.16);
-  --green-soft: rgba(22, 163, 74, 0.16);
-  --amber-soft: rgba(217, 119, 6, 0.16);
-  --indigo-soft: rgba(79, 70, 229, 0.2);
+  --green-soft: rgba(22, 163, 74, 0.18);
+  --amber-soft: rgba(217, 119, 6, 0.18);
+  --indigo-soft: rgba(79, 70, 229, 0.22);
   --red-soft: rgba(220, 38, 38, 0.18);
-  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
-  --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.45);
-  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+  --shadow-sm: 0 2px 8px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.72);
 }
 
 [data-theme="dark"] body,
 [data-theme="dark"] .atlas-shell {
-  background: #0c0e12;
+  background: var(--bg);
   color: var(--ink);
 }
 
@@ -1849,7 +1851,6 @@ dialog.app-dialog[open] {
 [data-theme="dark"] .atlas-card,
 [data-theme="dark"] .kpi-card,
 [data-theme="dark"] .feed-card-shell,
-[data-theme="dark"] .x-card,
 [data-theme="dark"] .drawer-panel,
 [data-theme="dark"] dialog.app-dialog,
 [data-theme="dark"] .assignee-dropdown-menu,
@@ -1859,6 +1860,31 @@ dialog.app-dialog[open] {
   background: var(--surface);
   border-color: var(--line);
   color: var(--ink);
+}
+
+[data-theme="dark"] .x-card {
+  background: var(--surface-card);
+  border: 1px solid var(--line-strong);
+  color: var(--ink);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.05), 0 6px 18px rgba(0, 0, 0, 0.34);
+}
+
+[data-theme="dark"] .x-card:hover {
+  background: var(--surface-card-hover);
+  border-color: rgba(255, 90, 38, 0.65);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 12px 26px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="dark"] .x-card.selected {
+  background: var(--surface-card-hover);
+  border-color: var(--coral);
+  box-shadow: 0 0 0 2px rgba(255, 90, 38, 0.25), 0 12px 26px rgba(0, 0, 0, 0.5);
+}
+
+[data-theme="dark"] .cat-pill {
+  background: var(--surface-muted);
+  border: 1px solid var(--line-strong);
+  color: #e2e8f0;
 }
 
 [data-theme="dark"] .atlas-rail-btn:hover {
