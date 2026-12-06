@@ -1810,3 +1810,143 @@ dialog.app-dialog[open] {
   border-radius: 9px;
   font-size: 12px;
 }
+
+/* =========================================================
+   DARK MODE THEME ([data-theme="dark"])
+   ========================================================= */
+[data-theme="dark"] {
+  --bg: #0c0e12;
+  --surface: #14171f;
+  --surface-subtle: #1b1f2a;
+  --surface-muted: #242937;
+  --ink: #f3f4f6;
+  --ink-secondary: #cbd5e1;
+  --muted: #94a3b8;
+  --line: #262b38;
+  --line-strong: #353c4e;
+  --coral-soft: rgba(255, 90, 38, 0.16);
+  --green-soft: rgba(22, 163, 74, 0.16);
+  --amber-soft: rgba(217, 119, 6, 0.16);
+  --indigo-soft: rgba(79, 70, 229, 0.2);
+  --red-soft: rgba(220, 38, 38, 0.18);
+  --shadow-sm: 0 2px 6px rgba(0, 0, 0, 0.28);
+  --shadow-md: 0 12px 28px -8px rgba(0, 0, 0, 0.45);
+  --shadow-lg: 0 24px 48px -12px rgba(0, 0, 0, 0.65);
+}
+
+[data-theme="dark"] body,
+[data-theme="dark"] .atlas-shell {
+  background: #0c0e12;
+  color: var(--ink);
+}
+
+[data-theme="dark"] .atlas-greeting,
+[data-theme="dark"] .section-page-title {
+  color: #f8fafc;
+}
+
+[data-theme="dark"] .atlas-rail-nav,
+[data-theme="dark"] .atlas-card,
+[data-theme="dark"] .kpi-card,
+[data-theme="dark"] .feed-card-shell,
+[data-theme="dark"] .x-card,
+[data-theme="dark"] .drawer-panel,
+[data-theme="dark"] dialog.app-dialog,
+[data-theme="dark"] .assignee-dropdown-menu,
+[data-theme="dark"] .floating-bulk-bar,
+[data-theme="dark"] .atlas-ask-btn,
+[data-theme="dark"] .atlas-bell-btn {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .atlas-rail-btn:hover {
+  background: var(--surface-muted);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .atlas-rail-btn.active {
+  background: var(--coral);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .atlas-brief-text {
+  color: #e2e8f0;
+}
+
+[data-theme="dark"] .approval-inner,
+[data-theme="dark"] .approval-quote,
+[data-theme="dark"] .agent-mini-card,
+[data-theme="dark"] .atlas-pill-btn,
+[data-theme="dark"] .atlas-chip-btn,
+[data-theme="dark"] .kbd-chip,
+[data-theme="dark"] .assignee-dropdown-btn,
+[data-theme="dark"] .btn {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .btn.dark {
+  background: #f8fafc;
+  border-color: #f8fafc;
+  color: #0f172a;
+}
+
+[data-theme="dark"] .btn.dark:hover:not(:disabled) {
+  background: #e2e8f0;
+}
+
+[data-theme="dark"] .btn.coral {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .data-table th {
+  background: var(--surface-subtle);
+  color: var(--muted);
+}
+
+[data-theme="dark"] .data-table tbody tr:hover td {
+  background: var(--surface-subtle);
+}
+
+[data-theme="dark"] .data-table tbody tr.checked-row td {
+  background: rgba(255, 90, 38, 0.12);
+}
+
+[data-theme="dark"] .reply-textarea {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  color: var(--ink);
+}
+
+[data-theme="dark"] .reply-textarea:focus {
+  background: var(--surface);
+  border-color: var(--coral);
+}
+
+[data-theme="dark"] .ai-chip,
+[data-theme="dark"] .comment-type-pill {
+  background: var(--surface-subtle);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}
+
+[data-theme="dark"] .comment-type-pill.active {
+  background: var(--coral);
+  border-color: var(--coral);
+  color: #ffffff;
+}
+
+[data-theme="dark"] .atlas-link-btn {
+  color: var(--ink);
+}
+
+[data-theme="dark"] .toggle-wrap {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink-secondary);
+}

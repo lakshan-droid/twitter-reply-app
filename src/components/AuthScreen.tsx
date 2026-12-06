@@ -44,7 +44,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
     <div
       style={{
         minHeight: '100vh',
-        background: '#f4f5f7',
+        background: 'var(--bg)',
         display: 'grid',
         placeItems: 'center',
         padding: 20,

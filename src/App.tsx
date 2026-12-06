@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Check, LogOut, Search, Sparkles } from 'lucide-react';
+import { Bell, Check, LogOut, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import {
   CONNECTED_ACCOUNTS,
   INITIAL_ADMIN_SETTINGS,
@@ -75,6 +75,9 @@ export function App() {
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(INITIAL_ADMIN_SETTINGS);
 
   const [isAuthenticated, setIsAuthenticated] = useState(false);
+  const [darkMode, setDarkMode] = useState<boolean>(() => {
+    return localStorage.getItem('echo-theme') === 'dark';
+  });
   const [actorId, setActorId] = useState<number>(0);
   const [activePage, setActivePage] = useState<NavPage>('Overview');
   const [showStats, setShowStats] = useState(false);
@@ -102,6 +105,11 @@ export function App() {
 
   const actor = TEAM_MEMBERS[actorId] || TEAM_MEMBERS[0];
   const notify = (msg: string) => setToast(msg);
+
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
+    localStorage.setItem('echo-theme', darkMode ? 'dark' : 'light');
+  }, [darkMode]);
 
   useEffect(() => {
     if (!toast) return;
@@ -442,6 +450,16 @@ export function App() {
                 <Sparkles size={13} style={{ color: 'var(--ink)' }} /> Ask Echo anything...
               </span>
               <span className="kbd-chip">⌘K</span>
+            </button>
+
+            <button
+              type="button"
+              className="atlas-bell-btn"
+              onClick={() => setDarkMode((v) => !v)}
+              aria-label={darkMode ? 'Switch to light mode' : 'Switch to dark mode'}
+              title={darkMode ? 'Light mode' : 'Dark mode'}
+            >
+              {darkMode ? <Sun size={16} /> : <Moon size={16} />}
             </button>
 
             <button
