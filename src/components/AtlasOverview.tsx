@@ -62,7 +62,15 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onApproveAndPost,
 }) => {
   const [selectedId, setSelectedId] = useState<number>(posts[0]?.id ?? 1);
+  const [commentType, setCommentType] = useState<string>('insight');
   const [drafts, setDrafts] = useState<Record<number, { text: string; account: string }>>({});
+
+  const COMMENT_TYPES = [
+    { id: 'insight', label: 'Technical Insight', starter: 'In production, we saw the biggest win by pairing this with ' },
+    { id: 'question', label: 'Ask Question', starter: 'Curious how you are handling edge cases here—are you seeing ' },
+    { id: 'expand', label: 'Agree & Expand', starter: 'Spot on. Another piece that makes a huge difference is ' },
+    { id: 'data', label: 'Benchmark / Data', starter: 'Our benchmarks showed a ~40% latency drop when ' },
+  ];
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
@@ -440,6 +448,25 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                         Release
                       </button>
                     ) : null}
+                  </div>
+
+                  <div className="comment-type-bar" role="group" aria-label="Comment type options">
+                    {COMMENT_TYPES.map((t) => (
+                      <button
+                        key={t.id}
+                        type="button"
+                        className={`comment-type-pill ${commentType === t.id ? 'active' : ''}`}
+                        disabled={lockedByOther}
+                        onClick={() => {
+                          setCommentType(t.id);
+                          if (!currentDraft.text.trim()) {
+                            updateDraft(selectedPost.id, { text: t.starter });
+                          }
+                        }}
+                      >
+                        {t.label}
+                      </button>
+                    ))}
                   </div>
 
                   <select

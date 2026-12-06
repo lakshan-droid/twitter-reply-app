@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { Bell, Check, Search, Sparkles } from 'lucide-react';
+import { Bell, Check, LogOut, Search, Sparkles } from 'lucide-react';
 import {
   CONNECTED_ACCOUNTS,
   INITIAL_ADMIN_SETTINGS,
@@ -30,6 +30,42 @@ import { ApprovalQueueView } from './components/ApprovalQueueView';
 import { WatchlistView } from './components/WatchlistView';
 import { AdminCostAuditView } from './components/AdminCostAuditView';
 import { ModalDialog } from './components/ModalDialog';
+import { AuthScreen } from './components/AuthScreen';
+
+const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
+  Overview: {
+    title: 'Overview & Viral Tweet Workspace',
+    subtitle: 'Top stats, pending approvals, and live X links ready for team replies.',
+  },
+  Feed: {
+    title: 'Ranked Viral Feed',
+    subtitle: 'All collected X posts ranked by virality score, category, and momentum.',
+  },
+  'Approval Queue': {
+    title: 'Approval Queue',
+    subtitle: 'Mandatory CTO & Founder review before any reply is published to X.',
+  },
+  'My Drafts': {
+    title: 'My Drafts & Claims',
+    subtitle: 'Posts you have claimed, drafted, or submitted for approval.',
+  },
+  Watchlist: {
+    title: 'Watchlist Manager',
+    subtitle: 'Monitored founders, crypto leaders, and AI researchers.',
+  },
+  'Accounts & Team': {
+    title: 'Team Members & Connected Accounts',
+    subtitle: 'Manage official company X handles, OAuth token health, and 2FA roles.',
+  },
+  'API Cost': {
+    title: 'API Cost & Limits',
+    subtitle: 'Pay-per-use X API spend ($0.005/read, $0.015/reply) and monthly budget cap.',
+  },
+  'Admin & Audit': {
+    title: 'Admin Settings & Security Audit',
+    subtitle: 'Brand voice, category virality thresholds, emergency pause, and append-only log.',
+  },
+};
 
 export function App() {
   const [posts, setPosts] = useState<TweetPost[]>(INITIAL_POSTS);
@@ -38,6 +74,7 @@ export function App() {
   const [thresholds, setThresholds] = useState<CategoryThreshold[]>(INITIAL_THRESHOLDS);
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(INITIAL_ADMIN_SETTINGS);
 
+  const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [actorId, setActorId] = useState<number>(0);
   const [activePage, setActivePage] = useState<NavPage>('Overview');
   const [showStats, setShowStats] = useState(false);
@@ -358,6 +395,18 @@ export function App() {
     month: 'long',
   });
 
+  if (!isAuthenticated) {
+    return (
+      <AuthScreen
+        onLogin={(id) => {
+          setActorId(id);
+          setIsAuthenticated(true);
+          notify(`Signed in as ${TEAM_MEMBERS[id]?.name || 'Elena Vance'}`);
+        }}
+      />
+    );
+  }
+
   return (
     <div className="atlas-shell">
       <Sidebar
@@ -407,10 +456,32 @@ export function App() {
                 <span className="rail-dot-badge">{pendingApprovalCount}</span>
               )}
             </button>
+
+            <button
+              type="button"
+              className="atlas-bell-btn"
+              onClick={() => setIsAuthenticated(false)}
+              aria-label="Sign out"
+              title="Sign out"
+            >
+              <LogOut size={15} />
+            </button>
           </div>
         </header>
 
-        {activePage === 'Overview' && (
+        {/* Section Title Header right after Welcome team */}
+        <div key={activePage} className="page-transition">
+          <div className="section-page-header">
+            <div>
+              <h2 className="section-page-title">{SECTION_HEADERS[activePage].title}</h2>
+              <p className="section-page-sub">{SECTION_HEADERS[activePage].subtitle}</p>
+            </div>
+            <span className={`role-chip ${actor.role.toLowerCase()}`}>
+              {actor.role}
+            </span>
+          </div>
+
+          {activePage === 'Overview' && (
           <AtlasOverview
             posts={posts}
             actor={actor}
@@ -430,14 +501,14 @@ export function App() {
                 prev.map((p) =>
                   p.id === postId
                     ? {
-                        ...p,
-                        ownerId: actorId,
-                        status: 'Pending approval',
-                        draftText: text.trim(),
-                        replyAccount: account,
-                        lockUntil: 0,
-                        rejectionReason: undefined,
-                      }
+                      ...p,
+                      ownerId: actorId,
+                      status: 'Pending approval',
+                      draftText: text.trim(),
+                      replyAccount: account,
+                      lockUntil: 0,
+                      rejectionReason: undefined,
+                    }
                     : p
                 )
               );
@@ -530,25 +601,26 @@ export function App() {
         {(activePage === 'Accounts & Team' ||
           activePage === 'API Cost' ||
           activePage === 'Admin & Audit') && (
-          <AdminCostAuditView
-            page={activePage}
-            posts={posts}
-            accounts={CONNECTED_ACCOUNTS}
-            teamMembers={TEAM_MEMBERS}
-            auditEvents={auditEvents}
-            thresholds={thresholds}
-            adminSettings={adminSettings}
-            onUpdateAdminSettings={(patch) =>
-              setAdminSettings((prev) => ({ ...prev, ...patch }))
-            }
-            onUpdateThreshold={(cat, minLikes) =>
-              setThresholds((prev) =>
-                prev.map((t) => (t.category === cat ? { ...t, minLikes } : t))
-              )
-            }
-            onNotify={notify}
-          />
-        )}
+            <AdminCostAuditView
+              page={activePage}
+              posts={posts}
+              accounts={CONNECTED_ACCOUNTS}
+              teamMembers={TEAM_MEMBERS}
+              auditEvents={auditEvents}
+              thresholds={thresholds}
+              adminSettings={adminSettings}
+              onUpdateAdminSettings={(patch) =>
+                setAdminSettings((prev) => ({ ...prev, ...patch }))
+              }
+              onUpdateThreshold={(cat, minLikes) =>
+                setThresholds((prev) =>
+                  prev.map((t) => (t.category === cat ? { ...t, minLikes } : t))
+                )
+              }
+              onNotify={notify}
+            />
+          )}
+        </div>
       </main>
 
       <PostDrawer

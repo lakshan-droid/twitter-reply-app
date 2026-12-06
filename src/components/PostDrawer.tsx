@@ -23,6 +23,34 @@ import {
   formatCountdown,
 } from '../utils/replyHelpers';
 
+const COMMENT_TYPES = [
+  {
+    id: 'insight',
+    label: 'Technical Insight',
+    starter: 'In production, we saw the biggest win by pairing this with ',
+  },
+  {
+    id: 'question',
+    label: 'Ask Question',
+    starter: 'Curious how you are handling edge cases here—are you seeing ',
+  },
+  {
+    id: 'expand',
+    label: 'Agree & Expand',
+    starter: 'Spot on. Another piece that makes a huge difference is ',
+  },
+  {
+    id: 'data',
+    label: 'Benchmark / Data',
+    starter: 'Our benchmarks showed a ~40% latency drop when ',
+  },
+  {
+    id: 'followup',
+    label: 'Follow-up Reply',
+    starter: 'Adding a quick follow-up to our earlier note: ',
+  },
+] as const;
+
 interface PostDrawerProps {
   post: TweetPost | null;
   allPosts: TweetPost[];
@@ -64,6 +92,8 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
 }) => {
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
+  const [commentType, setCommentType] = useState<string>('insight');
+  const [followupText, setFollowupText] = useState('');
 
   if (!post) return null;
 
@@ -82,6 +112,19 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
     post.status === 'Pending approval' ? post.draftText || draftText : draftText;
   const similarPost = findSimilarReply(post, currentText, allPosts);
   const hasUrl = containsUrl(currentText);
+
+  const handleSelectCommentType = (
+    typeId: string,
+    starter: string,
+    isFollowup = false
+  ) => {
+    setCommentType(typeId);
+    if (isFollowup) {
+      if (!followupText.trim()) setFollowupText(starter);
+    } else if (!draftText.trim() || COMMENT_TYPES.some((t) => draftText === t.starter)) {
+      onChangeDraftText(starter);
+    }
+  };
 
   return (
     <div
@@ -129,10 +172,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <div
-                className="actor-avatar"
-                style={{ background: 'var(--dark)' }}
-              >
+              <div className="actor-avatar" style={{ background: 'var(--dark)' }}>
                 {post.initials}
               </div>
               <div>
@@ -174,57 +214,110 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
             <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 8 }}>
               {post.why}
             </div>
-            {post.status !== 'Replied' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                {post.aiSuggestions.map((s, idx) => (
-                  <button
-                    key={idx}
-                    type="button"
-                    className="ai-chip"
-                    onClick={() => onChangeDraftText(s)}
-                  >
-                    + Use suggestion {idx + 1}: &ldquo;{s}&rdquo;
-                  </button>
-                ))}
-              </div>
-            )}
+            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {post.aiSuggestions.map((s, idx) => (
+                <button
+                  key={idx}
+                  type="button"
+                  className="ai-chip"
+                  onClick={() =>
+                    post.status === 'Replied'
+                      ? setFollowupText(s)
+                      : onChangeDraftText(s)
+                  }
+                >
+                  + Use suggestion {idx + 1}: &ldquo;{s}&rdquo;
+                </button>
+              ))}
+            </div>
           </div>
 
           {/* Status-based Action Area */}
           {post.status === 'Replied' ? (
-            <div
-              style={{
-                border: '1px solid #bbf7d0',
-                background: 'var(--green-soft)',
-                borderRadius: 12,
-                padding: 14,
-              }}
-            >
-              <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 6 }}>
-                ✓ Posted via {post.replyAccount} ({post.lane})
-              </div>
-              <p style={{ margin: '0 0 8px', fontSize: 13 }}>{post.draftText}</p>
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                Drafted by <strong>{owner?.name}</strong> · Approved by{' '}
-                <strong>{teamMembers[post.approverId ?? 0]?.name}</strong> · {post.doneTime}
-              </div>
-              {(post.checkin1h || post.checkin24h) && (
-                <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #bbf7d0', fontSize: 12 }}>
-                  <div>1h Check-in: <strong>{post.checkin1h}</strong></div>
-                  <div>24h Check-in: <strong>{post.checkin24h}</strong></div>
+            <>
+              <div
+                style={{
+                  border: '1px solid #bbf7d0',
+                  background: 'var(--green-soft)',
+                  borderRadius: 12,
+                  padding: 14,
+                }}
+              >
+                <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 6 }}>
+                  ✓ Posted via {post.replyAccount} ({post.lane})
                 </div>
-              )}
-              {post.proofUrl && (
-                <a
-                  href={post.proofUrl}
-                  target="_blank"
-                  rel="noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 8, fontSize: 12, fontWeight: 700, color: 'var(--green)' }}
-                >
-                  View live reply on X <ArrowUpRight size={13} />
-                </a>
-              )}
-            </div>
+                <p style={{ margin: '0 0 8px', fontSize: 13 }}>{post.draftText}</p>
+                <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
+                  Drafted by <strong>{owner?.name}</strong> · Approved by{' '}
+                  <strong>{teamMembers[post.approverId ?? 0]?.name}</strong> · {post.doneTime}
+                </div>
+                {(post.checkin1h || post.checkin24h) && (
+                  <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #bbf7d0', fontSize: 12 }}>
+                    <div>1h Check-in: <strong>{post.checkin1h}</strong></div>
+                    <div>24h Check-in: <strong>{post.checkin24h}</strong></div>
+                  </div>
+                )}
+                {post.proofUrl && (
+                  <a
+                    href={post.proofUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 8, fontSize: 12, fontWeight: 700, color: 'var(--green)' }}
+                  >
+                    View live reply on X <ArrowUpRight size={13} />
+                  </a>
+                )}
+              </div>
+
+              {/* Comment Type Options & Follow-up Composer even on Replied posts */}
+              <div
+                style={{
+                  border: '1px solid var(--line)',
+                  borderRadius: 12,
+                  padding: 14,
+                }}
+              >
+                <strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
+                  Comment Type Options (Follow-up)
+                </strong>
+                <div className="comment-type-bar" role="group" aria-label="Comment type options">
+                  {COMMENT_TYPES.map((t) => (
+                    <button
+                      key={t.id}
+                      type="button"
+                      className={`comment-type-pill ${commentType === t.id ? 'active' : ''}`}
+                      onClick={() => handleSelectCommentType(t.id, t.starter, true)}
+                    >
+                      {t.label}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  className="reply-textarea"
+                  maxLength={280}
+                  placeholder="Write a follow-up comment in this style..."
+                  value={followupText}
+                  onChange={(e) => setFollowupText(e.target.value)}
+                />
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginTop: 8 }}>
+                  <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                    {followupText.length}/280
+                  </span>
+                  <button
+                    type="button"
+                    className="btn coral"
+                    disabled={!followupText.trim() || adminSettings.pauseAllPosting}
+                    onClick={() => {
+                      onChangeDraftText(followupText);
+                      onSubmitForApproval(post.id);
+                      setFollowupText('');
+                    }}
+                  >
+                    <Send size={13} /> Queue Follow-up
+                  </button>
+                </div>
+              </div>
+            </>
           ) : post.status === 'Pending approval' ? (
             <div
               style={{
@@ -308,7 +401,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <strong style={{ fontSize: 13 }}>Reply Composer</strong>
+                <strong style={{ fontSize: 13 }}>Reply Composer &amp; Comment Type</strong>
                 {post.status === 'New' ? (
                   <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => onClaim(post.id)}>
                     Claim (15m lock)
@@ -318,6 +411,20 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                     Release lock
                   </button>
                 ) : null}
+              </div>
+
+              <div className="comment-type-bar" role="group" aria-label="Comment type options">
+                {COMMENT_TYPES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`comment-type-pill ${commentType === t.id ? 'active' : ''}`}
+                    disabled={lockedByOther}
+                    onClick={() => handleSelectCommentType(t.id, t.starter, false)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
               </div>
 
               {post.rejectionReason && (

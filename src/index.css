@@ -1274,9 +1274,11 @@ dialog.app-dialog::backdrop {
 .orb-icon.coral {
   background: radial-gradient(circle at 30% 30%, #ff9b70, #ff5a26);
 }
+
 .orb-icon.green {
   background: radial-gradient(circle at 30% 30%, #6ee7b7, #10b981);
 }
+
 .orb-icon.purple {
   background: radial-gradient(circle at 30% 30%, #c4b5fd, #7c3aed);
 }
@@ -1479,13 +1481,11 @@ dialog.app-dialog::backdrop {
   height: 12px;
   margin-top: 8px;
   opacity: 0.45;
-  background-image: repeating-linear-gradient(
-    to right,
-    #ffffff 0px,
-    #ffffff 1.5px,
-    transparent 1.5px,
-    transparent 6px
-  );
+  background-image: repeating-linear-gradient(to right,
+      #ffffff 0px,
+      #ffffff 1.5px,
+      transparent 1.5px,
+      transparent 6px);
 }
 
 /* Schedule Card */
@@ -1527,10 +1527,12 @@ dialog.app-dialog::backdrop {
   background: #eef2ff;
   color: #4f46e5;
 }
+
 .sched-pill.green {
   background: #ecfdf5;
   color: #15803d;
 }
+
 .sched-pill.amber {
   background: #fffbeb;
   color: #b45309;
@@ -1627,6 +1629,7 @@ dialog.app-dialog::backdrop {
 }
 
 @media (max-width: 1100px) {
+
   .atlas-row-1,
   .atlas-row-2,
   .atlas-row-3 {
@@ -1638,16 +1641,122 @@ dialog.app-dialog::backdrop {
   .atlas-shell {
     grid-template-columns: 1fr;
   }
+
   .atlas-rail {
     position: static;
     height: auto;
     flex-direction: row;
   }
+
   .atlas-rail-nav {
     flex-direction: row;
     overflow-x: auto;
   }
+
   .agent-mini-grid {
     grid-template-columns: 1fr;
+  }
+}
+
+/* =========================================================
+   SMOOTH PAGE, SECTION HEADER & COMMENT TYPE ANIMATIONS
+   ========================================================= */
+@keyframes pageFadeSlide {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.page-transition {
+  animation: pageFadeSlide 0.28s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-page-header {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 16px;
+  padding-bottom: 12px;
+  border-bottom: 1px solid var(--line);
+  animation: pageFadeSlide 0.24s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.section-page-title {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 750;
+  letter-spacing: -0.4px;
+  color: var(--ink);
+}
+
+.section-page-sub {
+  margin: 2px 0 0;
+  font-size: 12.5px;
+  color: var(--muted);
+}
+
+.comment-type-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.comment-type-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 600;
+  transition: transform 0.14s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.16s ease,
+    border-color 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.comment-type-pill:hover {
+  border-color: var(--coral);
+  color: var(--coral);
+  background: var(--coral-soft);
+  transform: translateY(-1px);
+}
+
+.comment-type-pill.active {
+  background: var(--dark);
+  border-color: var(--dark);
+  color: #ffffff;
+  box-shadow: 0 4px 10px rgba(20, 22, 26, 0.18);
+}
+
+.x-card,
+.atlas-card,
+.kpi-card,
+.ai-chip,
+.priority-row,
+.agent-mini-card {
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    box-shadow 0.2s cubic-bezier(0.22, 1, 0.36, 1),
+    border-color 0.18s ease,
+    background-color 0.18s ease;
+}
+
+dialog.app-dialog[open] {
+  animation: dialogPop 0.22s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes dialogPop {
+  from {
+    opacity: 0;
+    transform: scale(0.96) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
   }
 }
