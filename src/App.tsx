@@ -439,7 +439,7 @@ export function App() {
               onClick={() => setCmdOpen(true)}
             >
               <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                <Sparkles size={13} style={{ color: 'var(--ink)' }} /> Ask Signal anything...
+                <Sparkles size={13} style={{ color: 'var(--ink)' }} /> Ask Echo anything...
               </span>
               <span className="kbd-chip">⌘K</span>
             </button>
@@ -662,7 +662,7 @@ export function App() {
         titleId="cmd-title"
       >
         <h1 id="cmd-title" style={{ margin: '0 0 10px', fontSize: 16 }}>
-          Ask Signal / Quick Search (⌘K)
+          Ask Echo / Quick Search (⌘K)
         </h1>
         <div style={{ position: 'relative', marginBottom: 12 }}>
           <Search

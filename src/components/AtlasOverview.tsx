@@ -125,7 +125,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
               <span className="orb-icon coral" aria-hidden="true">✦</span>
               <div>
-                <div style={{ fontWeight: 700, fontSize: 13.5 }}>Signal Brief</div>
+                <div style={{ fontWeight: 700, fontSize: 13.5 }}>Echo Brief</div>
                 <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
                   {posts.length} viral posts · {unclaimedCount} unclaimed
                 </div>
@@ -136,7 +136,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               className="atlas-pill-btn"
               onClick={onOpenCommandPalette}
             >
-              <Sparkles size={13} style={{ color: '#8b5cf6' }} /> Talk to Signal
+              <Sparkles size={13} style={{ color: '#8b5cf6' }} /> Talk to Echo
             </button>
           </div>
 

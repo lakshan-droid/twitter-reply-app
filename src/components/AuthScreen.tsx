@@ -61,12 +61,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 18 }}>
-          <div className="atlas-brand-btn" style={{ width: 38, height: 38 }}>
-            ◈
-          </div>
+          <img
+            src="/echo-logo.jpg"
+            alt="Echo logo"
+            style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'cover', boxShadow: '0 6px 14px rgba(255, 90, 38, 0.25)' }}
+          />
           <div>
-            <div style={{ fontWeight: 800, fontSize: 17, letterSpacing: '-0.3px' }}>
-              Signal
+            <div style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.3px' }}>
+              Echo
             </div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               Internal X Viral Reply Workspace
@@ -78,7 +80,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           {twoFactorStep
             ? 'Two-factor verification'
             : mode === 'login'
-            ? 'Sign in to Signal'
+            ? 'Sign in to Echo'
             : 'Create team account'}
         </h1>
         <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--muted)' }}>

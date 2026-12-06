@@ -54,11 +54,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <button
         type="button"
         className="atlas-brand-btn"
+        style={{ padding: 0, overflow: 'hidden', background: 'transparent' }}
         onClick={() => onSelectPage('Overview')}
-        title="Signal — Home Overview"
-        aria-label="Signal Home"
+        title="Echo — Home Overview"
+        aria-label="Echo Home"
       >
-        ◈
+        <img
+          src="/echo-logo.jpg"
+          alt="Echo"
+          style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 12 }}
+        />
       </button>
 
       <nav className="atlas-rail-nav">
