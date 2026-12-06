@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   AlertTriangle,
   ArrowUpRight,
@@ -94,6 +94,15 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [commentType, setCommentType] = useState<string>('insight');
   const [followupText, setFollowupText] = useState('');
+
+  useEffect(() => {
+    if (!post) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [post, onClose]);
 
   if (!post) return null;
 

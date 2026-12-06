@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -48,6 +48,26 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onApproveAndPost,
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
+  const [topicFilter, setTopicFilter] = useState<string>('All');
+
+  useEffect(() => {
+    if (openDropdownId === null) return;
+    const onDown = () => setOpenDropdownId(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenDropdownId(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openDropdownId]);
+
+  const visiblePosts =
+    topicFilter === 'All'
+      ? posts
+      : posts.filter((p) => p.categories.includes(topicFilter as TweetPost['categories'][number]));
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
@@ -197,24 +217,40 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
       {/* FULL-WIDTH TRENDING TWEET LINKS SECTION (Click any tweet to open side drawer) */}
       <section className="atlas-card" style={{ padding: 18 }} aria-label="Trending tweet links">
-        <div className="atlas-card-head" style={{ marginBottom: 14 }}>
+        <div className="atlas-card-head" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
           <div>
-            <div style={{ fontWeight: 750, fontSize: 16 }}>Trending Tweet Links ({posts.length})</div>
+            <div style={{ fontWeight: 750, fontSize: 16 }}>
+              Trending Tweet Links ({visiblePosts.length})
+            </div>
             <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
               Click any tweet to open its reply workspace, AI suggestions, and approval options in the side panel
             </div>
           </div>
-          <button
-            type="button"
-            className="atlas-pill-btn"
-            onClick={() => onNavigate('Feed')}
-          >
-            Table view
-          </button>
+          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+            {['All', 'Vibe coding', 'AI & data', 'Multimodal AI', 'Uncensored AI', 'Web3'].map(
+              (t) => (
+                <button
+                  key={t}
+                  type="button"
+                  className={`comment-type-pill ${topicFilter === t ? 'active' : ''}`}
+                  onClick={() => setTopicFilter(t)}
+                >
+                  {t}
+                </button>
+              )
+            )}
+            <button
+              type="button"
+              className="atlas-pill-btn"
+              onClick={() => onNavigate('Feed')}
+            >
+              Table view
+            </button>
+          </div>
         </div>
 
         <div className="cards-grid" style={{ padding: 0 }}>
-          {posts.map((post) => {
+          {visiblePosts.map((post) => {
             const postOwner = post.ownerId !== null ? teamMembers[post.ownerId] : null;
             return (
               <article
@@ -294,6 +330,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                   <div
                     className="assignee-dropdown-wrap"
                     onClick={(e) => e.stopPropagation()}
+                    onMouseDown={(e) => e.stopPropagation()}
                   >
                     <button
                       type="button"

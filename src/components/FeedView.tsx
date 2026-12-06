@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
   ArrowUpRight,
   Bookmark,
@@ -73,6 +73,20 @@ export const FeedView: React.FC<FeedViewProps> = ({
   savedIds,
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (openDropdownId === null) return;
+    const onDown = () => setOpenDropdownId(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenDropdownId(null);
+    };
+    window.addEventListener('mousedown', onDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      window.removeEventListener('mousedown', onDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [openDropdownId]);
   const newCount = posts.filter((p) => p.status === 'New').length;
   const inProgressCount = posts.filter(
     (p) => p.status === 'Claimed' || p.status === 'Approved' || p.status === 'Verifying'
@@ -325,7 +339,11 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           {post.status}
                         </span>
                       </td>
-                      <td style={{ fontSize: 12 }} onClick={(e) => e.stopPropagation()}>
+                      <td
+                        style={{ fontSize: 12 }}
+                        onClick={(e) => e.stopPropagation()}
+                        onMouseDown={(e) => e.stopPropagation()}
+                      >
                         <div className="assignee-dropdown-wrap">
                           <button
                             type="button"
