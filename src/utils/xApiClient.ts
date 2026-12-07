@@ -1,4 +1,4 @@
-import { TopicCategory, TweetPost } from '../types';
+import { RegionCode, RegionalTrend, TopicCategory, TweetPost } from '../types';
 
 export interface FetchViralResponse {
   posts: TweetPost[];
@@ -165,4 +165,35 @@ export async function verifyRepliesBatchOnX(params: {
     throw new Error(data?.error || `Failed to batch verify (${res.status})`);
   }
   return data as BatchVerifyResponse;
+}
+
+export interface RegionalTrendsResponse {
+  region: RegionCode;
+  regionLabel: string;
+  trends: RegionalTrend[];
+  posts: TweetPost[];
+  meta: {
+    fetchedCount: number;
+    readCostUsd: number;
+    queryUsed: string;
+    fetchedAt: string;
+  };
+}
+
+export async function fetchRegionalTrendsFromX(params: {
+  region: RegionCode;
+  trendQuery?: string;
+  maxResults?: number;
+  existingUrls?: string[];
+}): Promise<RegionalTrendsResponse> {
+  const res = await fetch('/api/x/trends', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to fetch regional trends (${res.status})`);
+  }
+  return data as RegionalTrendsResponse;
 }

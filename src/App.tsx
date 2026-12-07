@@ -14,6 +14,8 @@ import {
   AuditEvent,
   CategoryThreshold,
   NavPage,
+  RegionCode,
+  RegionalTrend,
   SortOption,
   StatusFilter,
   TopicCategory,
@@ -24,6 +26,7 @@ import {
 import { formatNowTime } from './utils/replyHelpers';
 import {
   fetchLiveViralPosts,
+  fetchRegionalTrendsFromX,
   getXAccountStatus,
   postReplyToX,
   verifyRepliesBatchOnX,
@@ -33,6 +36,7 @@ import {
 import { Sidebar } from './components/Sidebar';
 import { AtlasOverview } from './components/AtlasOverview';
 import { FeedView } from './components/FeedView';
+import { RegionalTrendsView } from './components/RegionalTrendsView';
 import { PostDrawer } from './components/PostDrawer';
 import { ApprovalQueueView } from './components/ApprovalQueueView';
 import { PostedLinksView } from './components/PostedLinksView';
@@ -48,7 +52,11 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   },
   Feed: {
     title: 'Ranked Viral Feed',
-    subtitle: 'All collected X posts ranked by virality score, category, and momentum.',
+    subtitle: 'All collected X posts ranked by virality, category, and momentum.',
+  },
+  'Regional Trends': {
+    title: 'Regional Trending Explore',
+    subtitle: 'Switch between US, India, UK, and Global trending topics & top viral posts.',
   },
   'Approval Queue': {
     title: 'Approval Queue',
@@ -165,6 +173,11 @@ export function App() {
     return Number.isFinite(val) ? val : 0;
   });
   const [searchTagQuery, setSearchTagQuery] = useState('uncensored ai');
+  const [regionalRegion, setRegionalRegion] = useState<RegionCode>('US');
+  const [regionalTrends, setRegionalTrends] = useState<RegionalTrend[]>([]);
+  const [regionalPosts, setRegionalPosts] = useState<TweetPost[]>([]);
+  const [selectedRegionalTrend, setSelectedRegionalTrend] = useState('');
+  const [isFetchingRegional, setIsFetchingRegional] = useState(false);
   const [xAccountStatus, setXAccountStatus] = useState<XAccountStatus | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
@@ -708,6 +721,40 @@ export function App() {
     return () => clearInterval(interval);
   }, [isAuthenticated, autoRefreshEnabled, selectedTopic, searchTagQuery]);
 
+  const handleLoadRegionalTrends = async (
+    regionToLoad: RegionCode = regionalRegion,
+    trendQueryToLoad: string = selectedRegionalTrend
+  ) => {
+    if (isFetchingRegional) return;
+    setIsFetchingRegional(true);
+    try {
+      const res = await fetchRegionalTrendsFromX({
+        region: regionToLoad,
+        trendQuery: trendQueryToLoad,
+        maxResults: 15,
+      });
+      setRegionalTrends(res.trends);
+      setRegionalPosts(res.posts);
+      if (res.meta.fetchedCount > 0) {
+        setApiReadsCount((prev) => {
+          const next = prev + res.meta.fetchedCount;
+          localStorage.setItem('xreply-api-reads', String(next));
+          return next;
+        });
+        setApiSpendUsd((prev) => {
+          const next = Number((prev + res.meta.readCostUsd).toFixed(3));
+          localStorage.setItem('xreply-api-spend', String(next));
+          return next;
+        });
+      }
+      notify(`Fetched ${res.trends.length} ${res.regionLabel} trends & ${res.posts.length} posts ($${res.meta.readCostUsd.toFixed(3)})`);
+    } catch (err) {
+      notify(err instanceof Error ? err.message : 'Failed to load regional trends');
+    } finally {
+      setIsFetchingRegional(false);
+    }
+  };
+
   const pendingApprovalCount = posts.filter((p) => p.status === 'Pending approval').length;
   const postedCount = posts.filter(
     (p) => p.status === 'Replied' && (!p.proofUrl || !p.proofUrl.includes('/intent/tweet'))
@@ -895,6 +942,32 @@ export function App() {
             searchTagQuery={searchTagQuery}
             onChangeSearchTagQuery={setSearchTagQuery}
             savedIds={savedIds}
+          />
+        )}
+
+        {activePage === 'Regional Trends' && (
+          <RegionalTrendsView
+            region={regionalRegion}
+            onChangeRegion={(r) => {
+              setRegionalRegion(r);
+              setSelectedRegionalTrend('');
+            }}
+            trends={regionalTrends}
+            posts={regionalPosts}
+            selectedTrend={selectedRegionalTrend}
+            onSelectTrend={(trendName) => {
+              setSelectedRegionalTrend(trendName);
+              void handleLoadRegionalTrends(regionalRegion, trendName);
+            }}
+            onRefresh={() => void handleLoadRegionalTrends(regionalRegion, selectedRegionalTrend)}
+            loading={isFetchingRegional}
+            onOpenPost={(id) => {
+              const found = regionalPosts.find((p) => p.id === id);
+              if (found && !posts.some((p) => p.id === id || p.tweetUrl === found.tweetUrl)) {
+                setPosts((prev) => [found, ...prev]);
+              }
+              setDrawerPostId(id);
+            }}
           />
         )}
 

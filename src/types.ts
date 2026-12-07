@@ -18,6 +18,7 @@ export type PostStatus =
 export type NavPage =
   | 'Overview'
   | 'Feed'
+  | 'Regional Trends'
   | 'Approval Queue'
   | 'Posted Links'
   | 'My Drafts'
@@ -25,6 +26,14 @@ export type NavPage =
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';
+
+export type RegionCode = 'US' | 'IN' | 'GB' | 'GLOBAL';
+
+export interface RegionalTrend {
+  rank: number;
+  name: string;
+  tweetCount: number | null;
+}
 
 export type StatusFilter = 'All' | 'Unclaimed' | 'In progress' | 'Pending approval' | 'Replied';
 export type SortOption = 'Relevance' | 'Fastest growing' | 'Latest';

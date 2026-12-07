@@ -6,6 +6,7 @@ import {
   Eye,
   FileEdit,
   Flame,
+  Globe,
   LayoutGrid,
   PanelLeftClose,
   PanelLeftOpen,
@@ -42,6 +43,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const navItems: { id: NavPage; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: 'Overview', label: 'Overview', icon: <LayoutGrid size={17} /> },
     { id: 'Feed', label: 'Ranked Feed', icon: <Flame size={17} /> },
+    { id: 'Regional Trends', label: 'Regional Trends', icon: <Globe size={17} /> },
     {
       id: 'Approval Queue',
       label: 'Approval Queue',

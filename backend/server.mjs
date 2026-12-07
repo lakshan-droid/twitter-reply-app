@@ -1,5 +1,6 @@
 import http from 'node:http';
 import {
+  fetchRegionalTrends,
   fetchViralPosts,
   getXApiConfigStatus,
   handleXOAuth2Callback,
@@ -190,6 +191,29 @@ export async function handleXApiRequest(req, res) {
       const status = typeof err?.status === 'number' ? err.status : 500;
       sendJson(res, status, {
         error: err?.message || 'Failed to batch verify replies on X',
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/trends' && (req.method === 'GET' || req.method === 'POST')) {
+    try {
+      const body = req.method === 'POST' ? await readJsonBody(req) : {};
+      const region = body.region || url.searchParams.get('region') || 'US';
+      const trendQuery = body.trendQuery || url.searchParams.get('trendQuery') || '';
+      const maxResults = body.maxResults || url.searchParams.get('maxResults') || 15;
+      const existingUrls = Array.isArray(body.existingUrls) ? body.existingUrls : [];
+      const result = await fetchRegionalTrends({
+        region,
+        trendQuery,
+        maxResults,
+        existingUrls,
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to fetch regional trends from X API',
       });
     }
     return true;

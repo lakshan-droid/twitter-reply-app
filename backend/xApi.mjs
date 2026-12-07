@@ -765,6 +765,103 @@ export async function verifyRepliesBatch({
   return { username: handle, results };
 }
 
+export const REGION_WOEIDS = {
+  US: { woeid: 23424977, label: 'United States' },
+  IN: { woeid: 23424848, label: 'India' },
+  GB: { woeid: 23424975, label: 'United Kingdom' },
+  GLOBAL: { woeid: 1, label: 'Worldwide' },
+};
+
+export async function fetchRegionalTrends({
+  region = 'US',
+  trendQuery = '',
+  maxResults = 15,
+  existingUrls = [],
+  rootDir = process.cwd(),
+} = {}) {
+  const env = loadEnvFile(rootDir);
+  const bearerToken = env.X_API_BEARER_TOKEN;
+  if (!bearerToken) {
+    throw new Error('X_API_BEARER_TOKEN is not configured in .env');
+  }
+
+  const regionInfo = REGION_WOEIDS[region] || REGION_WOEIDS.US;
+  const trendsRes = await fetch(
+    `https://api.x.com/2/trends/by/woeid/${regionInfo.woeid}`,
+    { headers: { Authorization: `Bearer ${bearerToken}` } }
+  );
+  const trendsPayload = await trendsRes.json().catch(() => ({}));
+  if (!trendsRes.ok) {
+    const detail =
+      trendsPayload?.detail || trendsPayload?.title || `X Trends error (${trendsRes.status})`;
+    const err = new Error(detail);
+    err.status = trendsRes.status;
+    throw err;
+  }
+
+  const trends = (Array.isArray(trendsPayload.data) ? trendsPayload.data : []).map((t, i) => ({
+    rank: i + 1,
+    name: t.trend_name,
+    tweetCount: t.tweet_count ?? null,
+  }));
+
+  // Build a search query for either the clicked trend or the top 3 trends in that region
+  const topTerms = trendQuery.trim()
+    ? [trendQuery.trim()]
+    : trends
+        .slice(0, 3)
+        .map((t) => t.name)
+        .filter(Boolean);
+
+  let posts = [];
+  let readCount = 0;
+  let queryUsed = '';
+
+  if (topTerms.length > 0) {
+    const quoted = topTerms.map((term) =>
+      term.startsWith('#') || term.startsWith('$') ? term : `"${term.replace(/"/g, '')}"`
+    );
+    queryUsed = `(${quoted.join(' OR ')}) -is:retweet -is:reply lang:en`;
+    const searchRes = await runXSearch({
+      bearerToken,
+      searchQuery: queryUsed,
+      maxResults: Math.min(25, Number(maxResults) || 15),
+      sortOrder: 'relevancy',
+    });
+    readCount = searchRes.tweets.length;
+    const existingSet = new Set(existingUrls.map((u) => u.toLowerCase()));
+    const now = Date.now();
+    posts = mapTweets({
+      tweets: searchRes.tweets,
+      users: searchRes.users,
+      source: 'Keyword Search',
+      priority: 'Normal',
+      topic: 'AI & data',
+      existingSet,
+      now,
+    }).map((p) => ({
+      ...p,
+      region,
+      trendTopic: trendQuery.trim() || topTerms[0],
+      why: `${regionInfo.label} Trending (${trendQuery.trim() || topTerms.join(', ')}) · ${p.likes.toLocaleString()} likes, ${p.views.toLocaleString()} views.`,
+    }));
+    posts.sort((a, b) => engagementRank(b) - engagementRank(a));
+  }
+
+  return {
+    region,
+    regionLabel: regionInfo.label,
+    trends,
+    posts,
+    meta: {
+      fetchedCount: readCount,
+      readCostUsd: Number((readCount * 0.005).toFixed(3)),
+      queryUsed,
+      fetchedAt: new Date().toISOString(),
+    },
+  };
+}
+
 export async function fetchViralPosts({
   topic = 'All',
   query = '',
