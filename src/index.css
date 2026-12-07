@@ -1054,6 +1054,11 @@ dialog.app-dialog::backdrop {
   grid-template-columns: 74px minmax(0, 1fr);
   min-height: 100vh;
   background: #f4f5f7;
+  transition: grid-template-columns 0.2s ease;
+}
+
+.atlas-shell.sidebar-expanded {
+  grid-template-columns: 224px minmax(0, 1fr);
 }
 
 .atlas-rail {
@@ -1065,6 +1070,42 @@ dialog.app-dialog::backdrop {
   position: sticky;
   top: 0;
   height: 100vh;
+  gap: 12px;
+}
+
+.atlas-rail.expanded {
+  align-items: stretch;
+  padding: 18px 14px;
+}
+
+.atlas-rail-top {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: center;
+}
+
+.atlas-rail.collapsed .atlas-rail-top {
+  flex-direction: column;
+  gap: 8px;
+}
+
+.atlas-collapse-btn {
+  width: 30px;
+  height: 30px;
+  border-radius: 9px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.atlas-collapse-btn:hover {
+  color: var(--ink);
+  border-color: var(--ink);
 }
 
 .atlas-brand-btn {
@@ -1087,8 +1128,14 @@ dialog.app-dialog::backdrop {
   padding: 6px;
   display: flex;
   flex-direction: column;
-  gap: 6px;
+  gap: 5px;
   box-shadow: var(--shadow-sm);
+}
+
+.atlas-rail.expanded .atlas-rail-nav {
+  border-radius: 20px;
+  padding: 8px;
+  width: 100%;
 }
 
 .atlas-rail-btn {
@@ -1099,6 +1146,47 @@ dialog.app-dialog::backdrop {
   border: 0;
   background: transparent;
   color: #6b7280;
+  display: grid;
+  place-items: center;
+  cursor: pointer;
+}
+
+.atlas-rail.expanded .atlas-rail-btn {
+  width: 100%;
+  height: 38px;
+  border-radius: 12px;
+  padding: 0 11px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: flex-start;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.rail-btn-icon {
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+}
+
+.rail-btn-label {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  flex: 1;
+  text-align: left;
+}
+
+.rail-inline-badge {
+  min-width: 20px;
+  height: 20px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--coral);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 750;
   display: grid;
   place-items: center;
 }
@@ -1129,6 +1217,26 @@ dialog.app-dialog::backdrop {
   display: grid;
   place-items: center;
   border: 1.5px solid #fff;
+}
+
+.atlas-actor-pill {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  cursor: pointer;
+  color: var(--ink);
+}
+
+.atlas-actor-pill.expanded {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-shadow: var(--shadow-sm);
 }
 
 .atlas-avatar-btn {
@@ -1975,4 +2083,17 @@ dialog.app-dialog[open] {
   background: var(--surface);
   border-color: var(--line);
   color: var(--ink-secondary);
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+.spin-icon {
+  animation: spin 0.9s linear infinite;
 }

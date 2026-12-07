@@ -8,6 +8,7 @@ import {
   Heart,
   MessageCircle,
   Plus,
+  RefreshCw,
   Repeat2,
   Sparkles,
 } from 'lucide-react';
@@ -29,6 +30,11 @@ interface AtlasOverviewProps {
   onOpenPost: (postId: number) => void;
   onOpenCommandPalette: () => void;
   onOpenAddModal: () => void;
+  onFetchLivePosts: () => void;
+  isFetchingLive: boolean;
+  autoRefreshEnabled: boolean;
+  onToggleAutoRefresh: () => void;
+  lastSyncedLabel: string;
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
   onApproveAndPost: (id: number, text: string) => void;
@@ -43,6 +49,11 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onOpenPost,
   onOpenCommandPalette,
   onOpenAddModal,
+  onFetchLivePosts,
+  isFetchingLive,
+  autoRefreshEnabled,
+  onToggleAutoRefresh,
+  lastSyncedLabel,
   onClaim,
   onRelease,
   onApproveAndPost,
@@ -71,7 +82,11 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
-  const repliedCount = posts.filter((p) => p.status === 'Replied').length;
+  const repliedCount = posts.filter(
+    (p) =>
+      p.status === 'Replied' &&
+      (!p.proofUrl || !p.proofUrl.includes('/intent/tweet'))
+  ).length;
   const unclaimedCount = posts.filter((p) => p.status === 'New').length;
 
   const canApproveTop =
@@ -119,6 +134,34 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             </button>
             <button
               type="button"
+              className="btn"
+              style={{ borderRadius: 999, padding: '6px 13px', fontSize: 12 }}
+              onClick={onFetchLivePosts}
+              disabled={isFetchingLive}
+            >
+              <RefreshCw size={13} className={isFetchingLive ? 'spin-icon' : ''} />
+              {isFetchingLive ? 'Syncing X...' : 'Sync X Feed'}
+            </button>
+            <button
+              type="button"
+              className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
+              style={{ borderRadius: 999, padding: '6px 12px', fontSize: 11.5 }}
+              onClick={onToggleAutoRefresh}
+              title="Automatically fetch new viral X posts every 45 seconds"
+            >
+              <span
+                style={{
+                  width: 7,
+                  height: 7,
+                  borderRadius: '50%',
+                  background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
+                  display: 'inline-block',
+                }}
+              />
+              {autoRefreshEnabled ? 'Live 45s' : 'Auto Off'} · {lastSyncedLabel}
+            </button>
+            <button
+              type="button"
               className="atlas-link-btn"
               onClick={() => onNavigate('Feed')}
             >
@@ -146,7 +189,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             <>
               <div className="approval-inner" style={{ padding: '10px 12px' }}>
                 <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>
-                  Reply to {topPending.handle} · {topPending.score}/100
+                  Reply to {topPending.handle} · {topPending.source}
                 </div>
                 <div className="approval-quote">&ldquo;{topPending.draftText}&rdquo;</div>
               </div>
@@ -199,7 +242,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
         <div
           className="atlas-metric-card coral"
           style={{ minHeight: 165, padding: 15 }}
-          onClick={() => onNavigate('Feed')}
+          onClick={() => onNavigate('Posted Links')}
           role="button"
           tabIndex={0}
         >
@@ -279,7 +322,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                     </span>
                   </div>
                   <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--coral)', whiteSpace: 'nowrap' }}>
-                    {post.score}/100 · ▲ {post.momentum}/m
+                    {(post.priority === 'High' || post.source === 'Watchlist') ? 'HIGH PRIORITY · ' : ''}▲ {post.momentum}/m
                   </div>
                 </div>
 

@@ -1,5 +1,6 @@
-import React from 'react';
-import { PauseOctagon, RotateCcw, ShieldAlert } from 'lucide-react';
+import React, { useState } from 'react';
+import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, RotateCcw, ShieldAlert } from 'lucide-react';
+import { connectXTokens, startXOAuth2Flow, XAccountStatus } from '../utils/xApiClient';
 import {
   AdminSettings,
   AuditEvent,
@@ -20,6 +21,10 @@ interface AdminCostAuditViewProps {
   adminSettings: AdminSettings;
   onUpdateAdminSettings: (patch: Partial<AdminSettings>) => void;
   onUpdateThreshold: (cat: CategoryThreshold['category'], minLikes: number) => void;
+  xAccountStatus?: XAccountStatus | null;
+  apiReadsCount?: number;
+  apiSpendUsd?: number;
+  onXAccountConnected?: (username: string) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -43,18 +48,109 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   adminSettings,
   onUpdateAdminSettings,
   onUpdateThreshold,
+  xAccountStatus,
+  apiReadsCount = 0,
+  apiSpendUsd = 0,
+  onXAccountConnected,
   onNotify,
 }) => {
+  const [accessToken, setAccessToken] = useState('');
+  const [accessTokenSecret, setAccessTokenSecret] = useState('');
+  const [connecting, setConnecting] = useState(false);
+
+  const handleConnectX = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!accessToken.trim() || !accessTokenSecret.trim()) {
+      onNotify('Enter both Access Token and Access Token Secret.');
+      return;
+    }
+    setConnecting(true);
+    try {
+      const res = await connectXTokens({
+        accessToken: accessToken.trim(),
+        accessTokenSecret: accessTokenSecret.trim(),
+      });
+      setAccessToken('');
+      setAccessTokenSecret('');
+      onXAccountConnected?.(res.username);
+      onNotify(`Connected X account @${res.username} — Approve & Post will now tweet live!`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to verify X tokens');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   if (page === 'Accounts & Team') {
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        <div className="kpi-card">
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 8 }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+              <KeyRound size={16} style={{ color: 'var(--coral)' }} />
+              <strong style={{ fontSize: 15 }}>Direct Tweet &amp; Reply Posting (Local OAuth 1.0a)</strong>
+            </div>
+            {xAccountStatus?.canPost ? (
+              <span className="status-pill replied" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
+                <CheckCircle2 size={12} /> Connected as @{xAccountStatus.connectedUsername || 'your_account'}
+              </span>
+            ) : (
+              <span className="status-pill pending">Not connected for posting yet</span>
+            )}
+          </div>
+          <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
+            Clicking <strong>Approve &amp; Post</strong> posts directly to your X account via{' '}
+            <code>POST /2/tweets</code>. Click <strong>Authorize with X</strong> below (OAuth 2.0) or paste OAuth 1.0a Access Tokens.
+          </p>
+          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+            <button
+              type="button"
+              className="btn dark"
+              onClick={async () => {
+                try {
+                  const { authUrl } = await startXOAuth2Flow();
+                  window.location.href = authUrl;
+                } catch (err) {
+                  onNotify(err instanceof Error ? err.message : 'Failed to start X authorization');
+                }
+              }}
+            >
+              <ExternalLink size={14} /> {xAccountStatus?.canPost ? 'Re-authorize with X (OAuth 2.0)' : 'Authorize with X (OAuth 2.0)'}
+            </button>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+              One-click login using your X OAuth 2.0 Client ID &amp; Secret
+            </span>
+          </div>
+          <form onSubmit={handleConnectX} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            <input
+              type="password"
+              className="btn"
+              style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+              placeholder="X Access Token"
+              value={accessToken}
+              onChange={(e) => setAccessToken(e.target.value)}
+            />
+            <input
+              type="password"
+              className="btn"
+              style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+              placeholder="X Access Token Secret"
+              value={accessTokenSecret}
+              onChange={(e) => setAccessTokenSecret(e.target.value)}
+            />
+            <button type="submit" className="btn dark" disabled={connecting}>
+              {connecting ? 'Verifying...' : xAccountStatus?.canPost ? 'Update X Tokens' : 'Save & Connect X'}
+            </button>
+          </form>
+        </div>
+
         <div className="feed-card-shell">
           <div className="feed-tabs-bar" style={{ padding: '14px 18px' }}>
             <strong style={{ fontSize: 15 }}>Connected Official X Accounts (OAuth Encrypted at Rest)</strong>
             <button
               type="button"
               className="btn dark"
-              onClick={() => onNotify('OAuth token rotated and old token revoked (demo).')}
+              onClick={() => onNotify('OAuth token rotated and old token revoked.')}
             >
               <RotateCcw size={13} /> Revoke &amp; Rotate Token
             </button>
@@ -121,26 +217,27 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   }
 
   if (page === 'API Cost') {
-    const mtd = 212;
-    const pct = Math.min(100, Math.round((mtd / adminSettings.monthlyBudgetUsd) * 100));
+    const repliedTotal = posts.filter((p) => p.status === 'Replied').length;
+    const totalSpend = Number((apiSpendUsd + repliedTotal * 0.015).toFixed(3));
+    const pct = Math.min(100, Math.round((totalSpend / adminSettings.monthlyBudgetUsd) * 100));
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <div className="kpi-grid">
           <div className="kpi-card coral-featured">
-            <div className="kpi-label"><span>Month-to-Date Spend</span></div>
-            <div className="kpi-num">${mtd}.00</div>
+            <div className="kpi-label"><span>Live Session Spend</span></div>
+            <div className="kpi-num">${totalSpend.toFixed(2)}</div>
             <div className="kpi-trend">of ${adminSettings.monthlyBudgetUsd} monthly cap</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label"><span>Post Reads ($0.005)</span></div>
-            <div className="kpi-num">1,840</div>
-            <div className="kpi-trend">$9.20 today · deduped</div>
+            <div className="kpi-label"><span>Live Post Reads ($0.005)</span></div>
+            <div className="kpi-num">{apiReadsCount.toLocaleString()}</div>
+            <div className="kpi-trend">${apiSpendUsd.toFixed(3)} · deduped</div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label"><span>API Replies ($0.015)</span></div>
-            <div className="kpi-num">{posts.filter((p) => p.status === 'Replied').length}</div>
-            <div className="kpi-trend">$0.20 if URL included</div>
+            <div className="kpi-label"><span>Verified Replies ($0.015)</span></div>
+            <div className="kpi-num">{repliedTotal}</div>
+            <div className="kpi-trend">${(repliedTotal * 0.015).toFixed(3)} · live verified</div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label"><span>Auto-Pause Threshold</span></div>

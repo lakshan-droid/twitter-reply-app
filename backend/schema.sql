@@ -19,6 +19,7 @@ CREATE TABLE users (
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
 
+
 -- Encrypted OAuth tokens for official company X accounts (never sent to browser)
 CREATE TABLE x_accounts (
   id SERIAL PRIMARY KEY,

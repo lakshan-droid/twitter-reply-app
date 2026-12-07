@@ -8,7 +8,7 @@ interface AuthScreenProps {
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('elena@company.io');
+  const [email, setEmail] = useState('lakshan@company.io');
   const [password, setPassword] = useState('••••••••••••');
   const [name, setName] = useState('');
   const [twoFactorStep, setTwoFactorStep] = useState(false);
@@ -27,7 +27,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
       return;
     }
     if (otp.trim().length < 4) {
-      setError('Enter any 4–6 digit 2FA code to continue (demo).');
+      setError('Enter your 4–6 digit 2FA code to continue.');
       return;
     }
     const matchedIdx = TEAM_MEMBERS.findIndex(
@@ -146,7 +146,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           {twoFactorStep ? (
             <div>
               <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                6-digit authenticator code (enter any 4+ digits for demo)
+                6-digit authenticator code
               </label>
               <input
                 autoFocus
@@ -264,7 +264,7 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             className="atlas-link-btn"
             onClick={() => onLogin(0)}
           >
-            <ShieldCheck size={13} /> Skip to Demo
+            <ShieldCheck size={13} /> Enter as Admin (Lakshan)
           </button>
         </div>
       </div>

@@ -1,0 +1,212 @@
+import http from 'node:http';
+import {
+  fetchViralPosts,
+  getXApiConfigStatus,
+  handleXOAuth2Callback,
+  postTweetReply,
+  startXOAuth2,
+  verifyAndSaveXUserTokens,
+  verifyRepliesBatch,
+  verifyReplyPosted,
+} from './xApi.mjs';
+
+const PORT = Number(process.env.API_PORT || 8000);
+
+function sendJson(res, status, data) {
+  res.writeHead(status, {
+    'Content-Type': 'application/json',
+    'Access-Control-Allow-Origin': '*',
+    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
+    'Access-Control-Allow-Headers': 'Content-Type',
+  });
+  res.end(JSON.stringify(data));
+}
+
+function readJsonBody(req) {
+  return new Promise((resolve, reject) => {
+    let raw = '';
+    req.on('data', (chunk) => {
+      raw += chunk;
+      if (raw.length > 1024 * 1024) {
+        reject(new Error('Request body too large'));
+      }
+    });
+    req.on('end', () => {
+      if (!raw.trim()) return resolve({});
+      try {
+        resolve(JSON.parse(raw));
+      } catch {
+        reject(new Error('Invalid JSON body'));
+      }
+    });
+    req.on('error', reject);
+  });
+}
+
+export async function handleXApiRequest(req, res) {
+  if (req.method === 'OPTIONS') {
+    sendJson(res, 204, {});
+    return true;
+  }
+
+  const url = new URL(req.url || '/', 'http://localhost');
+
+  if (url.pathname === '/api/x/health' && req.method === 'GET') {
+    sendJson(res, 200, getXApiConfigStatus());
+    return true;
+  }
+
+  if (url.pathname === '/api/x/viral' && (req.method === 'GET' || req.method === 'POST')) {
+    try {
+      const body = req.method === 'POST' ? await readJsonBody(req) : {};
+      const topic = body.topic || url.searchParams.get('topic') || 'All';
+      const query = body.query || url.searchParams.get('query') || '';
+      const maxResults = body.maxResults || url.searchParams.get('maxResults') || 15;
+      const existingUrls = Array.isArray(body.existingUrls) ? body.existingUrls : [];
+      const watchlistHandles = Array.isArray(body.watchlistHandles) ? body.watchlistHandles : undefined;
+      const includeWatchlist = body.includeWatchlist !== undefined ? Boolean(body.includeWatchlist) : true;
+
+      const result = await fetchViralPosts({
+        topic,
+        query,
+        maxResults,
+        existingUrls,
+        watchlistHandles,
+        includeWatchlist,
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to fetch viral posts from X API',
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/oauth/start' && req.method === 'GET') {
+    try {
+      const host = req.headers.host || 'localhost:5173';
+      const originUrl = `http://${host}`;
+      const result = startXOAuth2(process.cwd(), originUrl);
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, 400, { error: err?.message || 'Failed to start OAuth2' });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/callback' && req.method === 'GET') {
+    const code = url.searchParams.get('code');
+    const state = url.searchParams.get('state');
+    const errParam = url.searchParams.get('error');
+    if (errParam || !code || !state) {
+      res.writeHead(302, {
+        Location: `/?x_oauth_error=${encodeURIComponent(errParam || 'Missing code/state')}`,
+      });
+      res.end();
+      return true;
+    }
+    try {
+      const result = await handleXOAuth2Callback({ code, state });
+      res.writeHead(302, {
+        Location: `/?x_connected=${encodeURIComponent(result.username)}`,
+      });
+      res.end();
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'OAuth callback failed';
+      res.writeHead(302, {
+        Location: `/?x_oauth_error=${encodeURIComponent(msg)}`,
+      });
+      res.end();
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/connect-tokens' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await verifyAndSaveXUserTokens({
+        accessToken: body.accessToken,
+        accessTokenSecret: body.accessTokenSecret,
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 400;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to verify X Access Tokens',
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/reply' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await postTweetReply({
+        text: body.text,
+        inReplyToTweetId: body.inReplyToTweetId,
+        mode: body.mode || 'reply',
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to post reply to X',
+        ...(err?.code ? { code: err.code } : {}),
+        ...(err?.intentUrl ? { intentUrl: err.intentUrl } : {}),
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/verify-reply' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await verifyReplyPosted({
+        inReplyToTweetId: body.inReplyToTweetId,
+        expectedText: body.expectedText,
+        username: body.username,
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to verify reply on X',
+      });
+    }
+    return true;
+  }
+
+  if (url.pathname === '/api/x/verify-batch' && req.method === 'POST') {
+    try {
+      const body = await readJsonBody(req);
+      const result = await verifyRepliesBatch({
+        items: Array.isArray(body.items) ? body.items : [],
+        username: body.username,
+      });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to batch verify replies on X',
+      });
+    }
+    return true;
+  }
+
+  return false;
+}
+
+const isMain = import.meta.url === `file://${process.argv[1]}`;
+if (isMain) {
+  const server = http.createServer(async (req, res) => {
+    const handled = await handleXApiRequest(req, res);
+    if (!handled) {
+      sendJson(res, 404, { error: 'Not found' });
+    }
+  });
+  server.listen(PORT, '127.0.0.1', () => {
+    console.log(`Local X API backend listening on http://127.0.0.1:${PORT}`);
+  });
+}

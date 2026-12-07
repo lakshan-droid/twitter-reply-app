@@ -19,6 +19,7 @@ export type NavPage =
   | 'Overview'
   | 'Feed'
   | 'Approval Queue'
+  | 'Posted Links'
   | 'My Drafts'
   | 'Watchlist'
   | 'Accounts & Team'
@@ -67,6 +68,7 @@ export interface WatchlistAccount {
 
 export interface TweetPost {
   id: number;
+  xPostId?: string;
   authorName: string;
   handle: string;
   initials: string;
@@ -81,7 +83,8 @@ export interface TweetPost {
   reposts: number;
   replies: number;
   views: number;
-  score: number;
+  score?: number;
+  priority?: 'High' | 'Normal';
   momentum: number; // views/min
   ageMin: number;
   why: string;
@@ -94,6 +97,7 @@ export interface TweetPost {
   draftText?: string;
   approverId?: number;
   rejectionReason?: string;
+  intentUrl?: string;
   proofUrl?: string;
   doneTime?: string;
   verified?: boolean;

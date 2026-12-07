@@ -9,6 +9,7 @@ import {
   LayoutGrid,
   MessageCircle,
   Plus,
+  RefreshCw,
   Repeat2,
   Table2,
   X,
@@ -45,6 +46,10 @@ interface FeedViewProps {
   activePostId: number | null;
   onOpenPost: (id: number) => void;
   onOpenAddModal: () => void;
+  onFetchLivePosts: () => void;
+  isFetchingLive: boolean;
+  searchTagQuery: string;
+  onChangeSearchTagQuery: (q: string) => void;
   savedIds: Set<number>;
 }
 
@@ -70,6 +75,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
   activePostId,
   onOpenPost,
   onOpenAddModal,
+  onFetchLivePosts,
+  isFetchingLive,
+  searchTagQuery,
+  onChangeSearchTagQuery,
   savedIds,
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
@@ -162,7 +171,28 @@ export const FeedView: React.FC<FeedViewProps> = ({
           </div>
         </div>
 
-        <div className="toolbar-right">
+        <div className="toolbar-right" style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+          <input
+            type="text"
+            aria-label="Viral AI search tag"
+            className="btn"
+            style={{ width: 155, textAlign: 'left', fontWeight: 500, cursor: 'text' }}
+            placeholder="Tag: uncensored ai"
+            value={searchTagQuery}
+            onChange={(e) => onChangeSearchTagQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') onFetchLivePosts();
+            }}
+          />
+          <button
+            type="button"
+            className="btn"
+            onClick={onFetchLivePosts}
+            disabled={isFetchingLive}
+          >
+            <RefreshCw size={14} className={isFetchingLive ? 'spin-icon' : ''} />
+            {isFetchingLive ? 'Fetching X...' : 'Fetch Live X'}
+          </button>
           <button type="button" className="btn dark" onClick={onOpenAddModal}>
             <Plus size={14} /> Add Post Link
           </button>
@@ -266,7 +296,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <th>Author &amp; Post</th>
                   <th>Topics</th>
                   <th>Source</th>
-                  <th>Score</th>
+                  <th>Velocity</th>
                   <th>Engagement</th>
                   <th>Status</th>
                   <th>Assignee</th>
@@ -322,13 +352,21 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </div>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        {post.source}
+                        <div>{post.source}</div>
+                        {(post.priority === 'High' || post.source === 'Watchlist') && (
+                          <span
+                            className="status-pill new"
+                            style={{ marginTop: 4, display: 'inline-block', fontSize: 10, padding: '2px 7px' }}
+                          >
+                            HIGH PRIORITY
+                          </span>
+                        )}
                       </td>
                       <td>
-                        <strong style={{ color: 'var(--coral)' }}>{post.score}</strong>
-                        <span style={{ fontSize: 11, color: 'var(--muted)', display: 'block' }}>
+                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--coral)', display: 'block' }}>
                           ▲ {post.momentum}/m
                         </span>
+                        <span style={{ fontSize: 11, color: 'var(--muted)' }}>{post.timeAgo}</span>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
                         {formatCompactNumber(post.likes)} ♥ ·{' '}
@@ -404,15 +442,28 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </div>
                       </td>
                       <td onClick={(e) => e.stopPropagation()}>
-                        <a
-                          href={post.tweetUrl}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="btn"
-                          style={{ padding: '4px 9px', fontSize: 11.5, textDecoration: 'none' }}
-                        >
-                          𝕏 <ExternalLink size={11} />
-                        </a>
+                        <div style={{ display: 'flex', gap: 6, alignItems: 'center' }}>
+                          <a
+                            href={post.tweetUrl}
+                            target="_blank"
+                            rel="noreferrer"
+                            className="btn"
+                            style={{ padding: '4px 9px', fontSize: 11.5, textDecoration: 'none' }}
+                          >
+                            𝕏 <ExternalLink size={11} />
+                          </a>
+                          {post.proofUrl && (
+                            <a
+                              href={post.proofUrl}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="btn dark"
+                              style={{ padding: '4px 9px', fontSize: 11.5, textDecoration: 'none' }}
+                            >
+                              Posted <ArrowUpRight size={11} />
+                            </a>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   );
@@ -466,8 +517,15 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       </div>
                     </div>
                     <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                      <strong style={{ color: 'var(--coral)' }}>{post.score}/100</strong>
-                      <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                      {(post.priority === 'High' || post.source === 'Watchlist') && (
+                        <span
+                          className="status-pill new"
+                          style={{ fontSize: 10, padding: '2px 7px', marginBottom: 3, display: 'inline-block' }}
+                        >
+                          HIGH PRIORITY
+                        </span>
+                      )}
+                      <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
                         ▲ {post.momentum}/min
                       </div>
                     </div>
@@ -492,8 +550,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <span><Heart size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.likes)}</span>
                       <span><Eye size={12} style={{ verticalAlign: '-2px' }} /> {formatCompactNumber(post.views)}</span>
                     </div>
-                    <span>
-                      {savedIds.has(post.id) && <Bookmark size={12} fill="currentColor" style={{ marginRight: 6 }} />}
+                    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
+                      {post.proofUrl && (
+                        <a
+                          href={post.proofUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          onClick={(e) => e.stopPropagation()}
+                          style={{ color: 'var(--coral)', fontWeight: 700, textDecoration: 'none' }}
+                        >
+                          Posted ↗
+                        </a>
+                      )}
+                      {savedIds.has(post.id) && <Bookmark size={12} fill="currentColor" />}
                       {owner ? owner.name : 'Unclaimed'}
                     </span>
                   </div>

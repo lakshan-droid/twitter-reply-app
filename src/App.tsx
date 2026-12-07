@@ -22,11 +22,20 @@ import {
   WatchlistAccount,
 } from './types';
 import { formatNowTime } from './utils/replyHelpers';
+import {
+  fetchLiveViralPosts,
+  getXAccountStatus,
+  postReplyToX,
+  verifyRepliesBatchOnX,
+  XApiError,
+  XAccountStatus,
+} from './utils/xApiClient';
 import { Sidebar } from './components/Sidebar';
 import { AtlasOverview } from './components/AtlasOverview';
 import { FeedView } from './components/FeedView';
 import { PostDrawer } from './components/PostDrawer';
 import { ApprovalQueueView } from './components/ApprovalQueueView';
+import { PostedLinksView } from './components/PostedLinksView';
 import { WatchlistView } from './components/WatchlistView';
 import { AdminCostAuditView } from './components/AdminCostAuditView';
 import { ModalDialog } from './components/ModalDialog';
@@ -43,7 +52,11 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   },
   'Approval Queue': {
     title: 'Approval Queue',
-    subtitle: 'Mandatory CTO & Founder review before any reply is published to X.',
+    subtitle: 'Mandatory review before any reply is published to X.',
+  },
+  'Posted Links': {
+    title: 'Completed & Posted Links',
+    subtitle: 'Verified live X replies, original thread links, and team posting stats.',
   },
   'My Drafts': {
     title: 'My Drafts & Claims',
@@ -68,8 +81,43 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
 };
 
 export function App() {
-  const [posts, setPosts] = useState<TweetPost[]>(INITIAL_POSTS);
-  const [watchlist, setWatchlist] = useState<WatchlistAccount[]>(INITIAL_WATCHLIST);
+  const [posts, setPosts] = useState<TweetPost[]>(() => {
+    try {
+      const saved = localStorage.getItem('xreply-local-posts-v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) {
+          return parsed.map((p: TweetPost) => {
+            if (p.status === 'Verifying' || (p.proofUrl && p.proofUrl.includes('/intent/tweet'))) {
+              return {
+                ...p,
+                status: 'Claimed' as const,
+                verified: false,
+                intentUrl: p.intentUrl || (p.proofUrl?.includes('/intent/tweet') ? p.proofUrl : undefined),
+                proofUrl: undefined,
+              };
+            }
+            return p;
+          });
+        }
+      }
+    } catch {
+      // ignore localStorage parse errors
+    }
+    return INITIAL_POSTS;
+  });
+  const [watchlist, setWatchlist] = useState<WatchlistAccount[]>(() => {
+    try {
+      const saved = localStorage.getItem('xreply-local-watchlist-v1');
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        if (Array.isArray(parsed) && parsed.length > 0) return parsed;
+      }
+    } catch {
+      // ignore localStorage parse errors
+    }
+    return INITIAL_WATCHLIST;
+  });
   const [auditEvents, setAuditEvents] = useState<AuditEvent[]>(INITIAL_AUDIT);
   const [thresholds, setThresholds] = useState<CategoryThreshold[]>(INITIAL_THRESHOLDS);
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(INITIAL_ADMIN_SETTINGS);
@@ -77,6 +125,9 @@ export function App() {
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('echo-theme') === 'dark';
+  });
+  const [sidebarCollapsed, setSidebarCollapsed] = useState<boolean>(() => {
+    return localStorage.getItem('echo-sidebar-collapsed') === 'true';
   });
   const [actorId, setActorId] = useState<number>(0);
   const [activePage, setActivePage] = useState<NavPage>('Overview');
@@ -101,10 +152,63 @@ export function App() {
   const [newTopic, setNewTopic] = useState<TopicCategory>('Vibe coding');
 
   const [toast, setToast] = useState<string | null>(null);
+  const [isFetchingLive, setIsFetchingLive] = useState(false);
+  const [hasAutoFetched, setHasAutoFetched] = useState(false);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [lastSyncedLabel, setLastSyncedLabel] = useState<string>(() => formatNowTime());
+  const [apiReadsCount, setApiReadsCount] = useState<number>(() => {
+    const val = Number(localStorage.getItem('xreply-api-reads') || 0);
+    return Number.isFinite(val) ? val : 0;
+  });
+  const [apiSpendUsd, setApiSpendUsd] = useState<number>(() => {
+    const val = Number(localStorage.getItem('xreply-api-spend') || 0);
+    return Number.isFinite(val) ? val : 0;
+  });
+  const [searchTagQuery, setSearchTagQuery] = useState('uncensored ai');
+  const [xAccountStatus, setXAccountStatus] = useState<XAccountStatus | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const actor = TEAM_MEMBERS[actorId] || TEAM_MEMBERS[0];
   const notify = (msg: string) => setToast(msg);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('xreply-local-posts-v1', JSON.stringify(posts.slice(0, 120)));
+    } catch {
+      // ignore quota errors
+    }
+  }, [posts]);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('xreply-local-watchlist-v1', JSON.stringify(watchlist));
+    } catch {
+      // ignore quota errors
+    }
+  }, [watchlist]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const connectedUser = params.get('x_connected');
+    const oauthErr = params.get('x_oauth_error');
+    if (connectedUser) {
+      setIsAuthenticated(true);
+      setActivePage('Accounts & Team');
+      notify(`Connected X account @${connectedUser} — Approve & Post will now tweet live!`);
+      window.history.replaceState({}, '', window.location.pathname);
+    } else if (oauthErr) {
+      setIsAuthenticated(true);
+      setActivePage('Accounts & Team');
+      notify(`X OAuth error: ${oauthErr}`);
+      window.history.replaceState({}, '', window.location.pathname);
+    }
+
+    getXAccountStatus()
+      .then(setXAccountStatus)
+      .catch(() => {
+        // ignore if backend not running
+      });
+  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
@@ -116,6 +220,87 @@ export function App() {
     const t = setTimeout(() => setToast(null), 3200);
     return () => clearTimeout(t);
   }, [toast]);
+
+  // Automatic background verification for any drafted X hand-offs (on tab focus + every 15s)
+  useEffect(() => {
+    const pendingVerify = posts.filter((p) => Boolean(p.intentUrl) && p.status !== 'Replied');
+    if (pendingVerify.length === 0) return;
+
+    let cancelled = false;
+    const runAutoVerify = async () => {
+      if (cancelled) return;
+      try {
+        const items = pendingVerify.map((p) => {
+          const m = p.tweetUrl.match(/\/status\/(\d+)/);
+          return {
+            id: p.id,
+            inReplyToTweetId: p.xPostId || (m ? m[1] : undefined),
+            expectedText: p.draftText || '',
+          };
+        });
+        const res = await verifyRepliesBatchOnX({
+          items,
+          username: xAccountStatus?.connectedUsername || undefined,
+        });
+        if (cancelled || !res.results?.length) return;
+
+        const verifiedMap = new Map(
+          res.results.filter((r) => r.verified && r.tweetUrl).map((r) => [r.id, r])
+        );
+        if (verifiedMap.size === 0) return;
+
+        const doneTime = formatNowTime();
+        const handleLabel = res.username ? `@${res.username}` : '@your_account';
+
+        setPosts((prev) =>
+          prev.map((p) => {
+            const match = verifiedMap.get(p.id);
+            if (!match) return p;
+            return {
+              ...p,
+              status: 'Replied',
+              verified: true,
+              proofUrl: match.tweetUrl,
+              replyAccount: handleLabel,
+              doneTime,
+              checkin1h: 'Scheduled in 1h',
+              checkin24h: 'Scheduled in 24h',
+            };
+          })
+        );
+        pushAudit(
+          'Auto-verified live replies on X',
+          `${verifiedMap.size} post(s) verified`,
+          handleLabel
+        );
+        notify(`Auto-verified ${verifiedMap.size} live ${verifiedMap.size === 1 ? 'reply' : 'replies'} on X!`);
+      } catch {
+        // silent background retry
+      }
+    };
+
+    const onFocus = () => {
+      void runAutoVerify();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void runAutoVerify();
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibility);
+    const interval = setInterval(() => {
+      void runAutoVerify();
+    }, 15000);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibility);
+      clearInterval(interval);
+    };
+  }, [posts, xAccountStatus?.connectedUsername]);
 
   // ⌘K shortcut
   useEffect(() => {
@@ -202,7 +387,14 @@ export function App() {
         return true;
       })
       .sort((a, b) => {
-        if (sortBy === 'Relevance') return b.score - a.score;
+        if (sortBy === 'Relevance') {
+          const aPri = a.priority === 'High' || a.source === 'Watchlist' ? 1 : 0;
+          const bPri = b.priority === 'High' || b.source === 'Watchlist' ? 1 : 0;
+          if (aPri !== bPri) return bPri - aPri;
+          const aEng = a.likes + a.reposts * 2 + a.replies * 1.5;
+          const bEng = b.likes + b.reposts * 2 + b.replies * 1.5;
+          return bEng - aEng;
+        }
         if (sortBy === 'Fastest growing') return b.momentum - a.momentum;
         return a.ageMin - b.ageMin;
       });
@@ -278,35 +470,89 @@ export function App() {
     notify('Draft submitted to Approval Queue');
   };
 
-  const handleApproveAndPost = (postId: number, finalText: string) => {
+  const handleApproveAndPost = async (postId: number, finalText: string) => {
     const post = posts.find((p) => p.id === postId);
     if (!post) return;
     if (actor.role === 'Member' || post.ownerId === actorId) {
       notify('Security rule: Only another Approver or Admin can approve this draft.');
       return;
     }
-    const lane = post.eligibleForApi ? 'API' : 'X hand-off';
-    const doneTime = formatNowTime();
-    setPosts((prev) =>
-      prev.map((p) =>
-        p.id === postId
-          ? {
-            ...p,
-            status: 'Replied',
-            approverId: actorId,
-            draftText: finalText,
-            verified: true,
-            lane,
-            doneTime,
-            proofUrl: `https://x.com/${p.replyAccount.slice(1)}/status/${Date.now()}`,
-            checkin1h: 'Scheduled in 1h',
-            checkin24h: 'Scheduled in 24h',
-          }
-          : p
-      )
-    );
-    pushAudit(`Approved & posted (${lane})`, `${post.authorName} (#${post.id})`, post.replyAccount);
-    notify(`Approved & posted via ${post.replyAccount} (${lane})`);
+    if (adminSettings.pauseAllPosting) {
+      notify('Emergency pause is active — posting is disabled.');
+      return;
+    }
+
+    const match = post.tweetUrl.match(/\/status\/(\d+)/);
+    const inReplyToTweetId = post.xPostId || (match ? match[1] : undefined);
+
+    try {
+      notify('Posting reply to X...');
+      const posted = await postReplyToX({
+        text: finalText,
+        inReplyToTweetId,
+      });
+
+      const doneTime = formatNowTime();
+      const handleLabel = `@${posted.username}`;
+      setPosts((prev) =>
+        prev.map((p) =>
+          p.id === postId
+            ? {
+                ...p,
+                status: 'Replied',
+                approverId: actorId,
+                draftText: finalText,
+                replyAccount: handleLabel,
+                verified: true,
+                lane: 'API',
+                doneTime,
+                proofUrl: posted.tweetUrl,
+                checkin1h: 'Scheduled in 1h',
+                checkin24h: 'Scheduled in 24h',
+              }
+            : p
+        )
+      );
+      pushAudit(`Approved & posted live to X`, `${post.authorName} (#${post.id})`, handleLabel);
+      notify(`Posted live to X via ${handleLabel}!`);
+    } catch (err) {
+      if (err instanceof XApiError && err.code === 'X_MENTION_REQUIRED' && err.intentUrl) {
+        if (navigator.clipboard?.writeText) {
+          navigator.clipboard.writeText(finalText).catch(() => {});
+        }
+        window.open(err.intentUrl, '_blank', 'noopener,noreferrer');
+        setPosts((prev) =>
+          prev.map((p) =>
+            p.id === postId
+              ? {
+                  ...p,
+                  status: 'Claimed',
+                  approverId: actorId,
+                  draftText: finalText,
+                  verified: false,
+                  lane: 'X hand-off',
+                  intentUrl: err.intentUrl,
+                  proofUrl: undefined,
+                  lockUntil: 0,
+                }
+              : p
+          )
+        );
+        pushAudit(
+          'Opened X hand-off (kept in Drafts until posted)',
+          `${post.authorName} (#${post.id})`,
+          xAccountStatus?.connectedUsername ? `@${xAccountStatus.connectedUsername}` : post.replyAccount
+        );
+        notify('Opened X reply composer — kept in Drafts until posted on X.');
+        return;
+      }
+
+      const msg = err instanceof Error ? err.message : 'Failed to post to X';
+      notify(msg);
+      if (/access token|not connected/i.test(msg)) {
+        setActivePage('Accounts & Team');
+      }
+    }
   };
 
   const handleRejectDraft = (postId: number, reason: string) => {
@@ -387,7 +633,85 @@ export function App() {
     notify('Post added to Ranked Feed');
   };
 
+  const handleFetchLivePosts = async (
+    topicOverride?: TopicCategory | 'All',
+    customQuery?: string,
+    silent = false
+  ) => {
+    if (isFetchingLive) return;
+    setIsFetchingLive(true);
+    try {
+      const targetTopic = topicOverride ?? selectedTopic;
+      const enabledHandles = watchlist.filter((w) => w.enabled).map((w) => w.handle);
+      const { posts: livePosts, meta } = await fetchLiveViralPosts({
+        topic: targetTopic,
+        query: customQuery ?? (searchTagQuery.trim() || 'uncensored ai'),
+        maxResults: 15,
+        existingUrls: posts.map((p) => p.tweetUrl),
+        watchlistHandles: enabledHandles,
+        includeWatchlist: true,
+      });
+
+      setLastSyncedLabel(formatNowTime());
+      if (meta.fetchedCount > 0) {
+        setApiReadsCount((prev) => {
+          const next = prev + meta.fetchedCount;
+          localStorage.setItem('xreply-api-reads', String(next));
+          return next;
+        });
+        setApiSpendUsd((prev) => {
+          const next = Number((prev + meta.readCostUsd).toFixed(3));
+          localStorage.setItem('xreply-api-spend', String(next));
+          return next;
+        });
+      }
+
+      if (livePosts.length > 0) {
+        setPosts((prev) => {
+          const existing = new Set(prev.map((p) => p.tweetUrl.toLowerCase()));
+          const uniqueNew = livePosts.filter((p) => !existing.has(p.tweetUrl.toLowerCase()));
+          return [...uniqueNew, ...prev];
+        });
+        pushAudit(
+          'Fetched live X viral posts',
+          `${livePosts.length} new posts (${meta.watchlistCount || 0} watchlist, ${meta.keywordCount || 0} keyword) · $${meta.readCostUsd.toFixed(3)}`
+        );
+        notify(
+          `+${livePosts.length} live posts (${meta.watchlistCount || 0} Watchlist, ${meta.keywordCount || 0} "${searchTagQuery || 'uncensored ai'}")`
+        );
+      } else if (!silent) {
+        notify('X feed synced — you have the latest viral posts');
+      }
+    } catch (err) {
+      if (!silent) {
+        const message = err instanceof Error ? err.message : 'Failed to fetch live X posts';
+        notify(`X API fetch failed: ${message}`);
+      }
+    } finally {
+      setIsFetchingLive(false);
+    }
+  };
+
+  useEffect(() => {
+    if (isAuthenticated && !hasAutoFetched) {
+      setHasAutoFetched(true);
+      void handleFetchLivePosts('All', undefined, true);
+    }
+  }, [isAuthenticated, hasAutoFetched]);
+
+  // Automatic short-interval (45s) live tweet refresh when enabled
+  useEffect(() => {
+    if (!isAuthenticated || !autoRefreshEnabled) return;
+    const interval = setInterval(() => {
+      void handleFetchLivePosts(selectedTopic, undefined, true);
+    }, 45000);
+    return () => clearInterval(interval);
+  }, [isAuthenticated, autoRefreshEnabled, selectedTopic, searchTagQuery]);
+
   const pendingApprovalCount = posts.filter((p) => p.status === 'Pending approval').length;
+  const postedCount = posts.filter(
+    (p) => p.status === 'Replied' && (!p.proofUrl || !p.proofUrl.includes('/intent/tweet'))
+  ).length;
   const currentDrawerDraft = getDraft(drawerPost);
 
   const cmdMatches = posts.filter((p) =>
@@ -409,24 +733,33 @@ export function App() {
         onLogin={(id) => {
           setActorId(id);
           setIsAuthenticated(true);
-          notify(`Signed in as ${TEAM_MEMBERS[id]?.name || 'Elena Vance'}`);
+          notify(`Signed in as ${TEAM_MEMBERS[id]?.name || 'Lakshan'}`);
         }}
       />
     );
   }
 
   return (
-    <div className="atlas-shell">
+    <div className={`atlas-shell ${sidebarCollapsed ? '' : 'sidebar-expanded'}`}>
       <Sidebar
         activePage={activePage}
         onSelectPage={setActivePage}
         pendingApprovalCount={pendingApprovalCount}
+        postedCount={postedCount}
         actor={actor}
         teamMembers={TEAM_MEMBERS}
         actorId={actorId}
         onChangeActor={(id) => {
           setActorId(id);
           notify(`Switched to ${TEAM_MEMBERS[id].name} (${TEAM_MEMBERS[id].roleTitle})`);
+        }}
+        collapsed={sidebarCollapsed}
+        onToggleCollapse={() => {
+          setSidebarCollapsed((prev) => {
+            const next = !prev;
+            localStorage.setItem('echo-sidebar-collapsed', String(next));
+            return next;
+          });
         }}
       />
 
@@ -509,6 +842,11 @@ export function App() {
             onOpenPost={(id) => setDrawerPostId(id)}
             onOpenCommandPalette={() => setCmdOpen(true)}
             onOpenAddModal={() => setAddModalOpen(true)}
+            onFetchLivePosts={() => void handleFetchLivePosts()}
+            isFetchingLive={isFetchingLive}
+            autoRefreshEnabled={autoRefreshEnabled}
+            onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
+            lastSyncedLabel={lastSyncedLabel}
             onClaim={handleClaim}
             onRelease={handleRelease}
             onApproveAndPost={handleApproveAndPost}
@@ -552,6 +890,10 @@ export function App() {
             activePostId={drawerPostId}
             onOpenPost={(id) => setDrawerPostId(id)}
             onOpenAddModal={() => setAddModalOpen(true)}
+            onFetchLivePosts={() => void handleFetchLivePosts()}
+            isFetchingLive={isFetchingLive}
+            searchTagQuery={searchTagQuery}
+            onChangeSearchTagQuery={setSearchTagQuery}
             savedIds={savedIds}
           />
         )}
@@ -564,6 +906,14 @@ export function App() {
             adminSettings={adminSettings}
             onApproveAndPost={handleApproveAndPost}
             onReject={handleRejectDraft}
+          />
+        )}
+
+        {activePage === 'Posted Links' && (
+          <PostedLinksView
+            posts={posts}
+            teamMembers={TEAM_MEMBERS}
+            onOpenPost={(id) => setDrawerPostId(id)}
           />
         )}
 
@@ -612,6 +962,17 @@ export function App() {
                 setThresholds((prev) =>
                   prev.map((t) => (t.category === cat ? { ...t, minLikes } : t))
                 )
+              }
+              xAccountStatus={xAccountStatus}
+              apiReadsCount={apiReadsCount}
+              apiSpendUsd={apiSpendUsd}
+              onXAccountConnected={(username) =>
+                setXAccountStatus((prev) => ({
+                  configured: prev?.configured ?? true,
+                  hasConsumerKey: prev?.hasConsumerKey ?? true,
+                  canPost: true,
+                  connectedUsername: username,
+                }))
               }
               onNotify={notify}
             />
@@ -685,8 +1046,10 @@ export function App() {
                 setCmdOpen(false);
               }}
             >
-              <strong>{p.authorName}</strong> ({p.handle}) ·{' '}
-              <span style={{ color: 'var(--coral)' }}>{p.score}/100</span>
+              <strong>{p.authorName}</strong> ({p.handle}){' '}
+              {(p.priority === 'High' || p.source === 'Watchlist') && (
+                <span style={{ color: 'var(--coral)', fontWeight: 700 }}>· HIGH PRIORITY</span>
+              )}
               <div style={{ fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                 {p.text}
               </div>

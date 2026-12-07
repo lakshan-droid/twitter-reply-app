@@ -191,8 +191,15 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 </div>
               </div>
               <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                <strong style={{ color: 'var(--coral)' }}>{post.score}/100</strong>
-                <div style={{ fontSize: 11, color: 'var(--muted)' }}>
+                {(post.priority === 'High' || post.source === 'Watchlist') && (
+                  <span
+                    className="status-pill new"
+                    style={{ fontSize: 10, padding: '2px 7px', marginBottom: 3, display: 'inline-block' }}
+                  >
+                    HIGH PRIORITY
+                  </span>
+                )}
+                <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
                   ▲ {post.momentum}/min
                 </div>
               </div>
