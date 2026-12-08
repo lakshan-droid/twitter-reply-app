@@ -436,25 +436,67 @@ export function getXApiConfigStatus(rootDir = process.cwd()) {
 
 const pendingOAuthStates = new Map();
 
+function getOAuthStateKey(env) {
+  const secret =
+    env.X_OAUTH_CLIENT_SECRET || env.SESSION_SECRET || env.SUPABASE_SECRET_KEY || 'xreply-oauth-fallback';
+  return crypto.createHash('sha256').update(String(secret)).digest();
+}
+
+function encodeStatelessOAuthState(payload, env) {
+  const key = getOAuthStateKey(env);
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', key, iv);
+  const plaintext = Buffer.from(JSON.stringify(payload), 'utf8');
+  const encrypted = Buffer.concat([cipher.update(plaintext), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('base64url')}.${tag.toString('base64url')}.${encrypted.toString('base64url')}`;
+}
+
+function decodeStatelessOAuthState(state, env) {
+  const parts = String(state || '').split('.');
+  if (parts.length !== 3) return null;
+  try {
+    const key = getOAuthStateKey(env);
+    const [ivB64, tagB64, dataB64] = parts;
+    const decipher = crypto.createDecipheriv('aes-256-gcm', key, Buffer.from(ivB64, 'base64url'));
+    decipher.setAuthTag(Buffer.from(tagB64, 'base64url'));
+    const decrypted = Buffer.concat([
+      decipher.update(Buffer.from(dataB64, 'base64url')),
+      decipher.final(),
+    ]);
+    const parsed = JSON.parse(decrypted.toString('utf8'));
+    if (!parsed || Date.now() - Number(parsed.createdAt || 0) > 15 * 60 * 1000) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
 export function startXOAuth2(rootDir = process.cwd(), originUrl = 'http://localhost:5173') {
   const env = loadEnvFile(rootDir);
   const clientId = env.X_OAUTH_CLIENT_ID;
   if (!clientId) {
     throw new Error('X_OAUTH_CLIENT_ID is not configured in .env');
   }
-  const callbackUrl = env.X_OAUTH_CALLBACK_URL || `${originUrl}/api/x/callback`;
-  const state = crypto.randomBytes(16).toString('hex');
+  const rawEnvCallback = String(env.X_OAUTH_CALLBACK_URL || '').trim();
+  const useEnvCallback =
+    rawEnvCallback && (!isServerlessRuntime() || !rawEnvCallback.includes('localhost'));
+  const callbackUrl = useEnvCallback ? rawEnvCallback : `${originUrl}/api/x/callback`;
   const codeVerifier = crypto.randomBytes(32).toString('base64url');
   const codeChallenge = crypto
     .createHash('sha256')
     .update(codeVerifier)
     .digest('base64url');
 
-  pendingOAuthStates.set(state, {
+  const statePayload = {
     codeVerifier,
     callbackUrl,
     createdAt: Date.now(),
-  });
+  };
+  const state = encodeStatelessOAuthState(statePayload, env);
+  pendingOAuthStates.set(state, statePayload);
 
   // Clean stale states older than 15 minutes
   for (const [k, v] of pendingOAuthStates.entries()) {
@@ -481,13 +523,12 @@ export function startXOAuth2(rootDir = process.cwd(), originUrl = 'http://localh
 }
 
 export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd() }) {
-  const entry = pendingOAuthStates.get(state);
+  const env = loadEnvFile(rootDir);
+  const entry = pendingOAuthStates.get(state) || decodeStatelessOAuthState(state, env);
   if (!entry) {
     throw new Error('Invalid or expired OAuth state. Please click Authorize with X again.');
   }
   pendingOAuthStates.delete(state);
-
-  const env = loadEnvFile(rootDir);
   const clientId = env.X_OAUTH_CLIENT_ID;
   const clientSecret = env.X_OAUTH_CLIENT_SECRET;
   if (!clientId || !clientSecret) {

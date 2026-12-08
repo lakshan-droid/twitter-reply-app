@@ -207,7 +207,9 @@ export async function handleXApiRequest(req, res) {
   if (url.pathname === '/api/x/oauth/start' && req.method === 'GET') {
     try {
       const host = req.headers.host || 'localhost:5173';
-      const originUrl = `http://${host}`;
+      const fwdProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim();
+      const proto = fwdProto || (host.includes('localhost') || host.startsWith('127.') ? 'http' : 'https');
+      const originUrl = `${proto}://${host}`;
       const result = startXOAuth2(process.cwd(), originUrl);
       sendJson(res, 200, result);
     } catch (err) {
