@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, Plus, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
-import { connectXTokens, startXOAuth2Flow, XAccountStatus } from '../utils/xApiClient';
+import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, Plus, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
+import { connectXTokens, startXOAuth2Flow, XApiUsageResponse, XAccountStatus } from '../utils/xApiClient';
 import { createTeamMember, deleteTeamMember, updateTeamMember } from '../utils/authClient';
 import {
   AdminSettings,
@@ -26,6 +26,9 @@ interface AdminCostAuditViewProps {
   onUpdateAdminSettings: (patch: Partial<AdminSettings>) => void;
   onUpdateThreshold: (cat: CategoryThreshold['category'], minLikes: number) => void;
   xAccountStatus?: XAccountStatus | null;
+  xApiUsage?: XApiUsageResponse | null;
+  loadingUsage?: boolean;
+  onRefreshUsage?: () => void;
   apiReadsCount?: number;
   apiSpendUsd?: number;
   onXAccountConnected?: (username: string) => void;
@@ -55,6 +58,9 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   onUpdateAdminSettings,
   onUpdateThreshold,
   xAccountStatus,
+  xApiUsage,
+  loadingUsage = false,
+  onRefreshUsage,
   apiReadsCount = 0,
   apiSpendUsd = 0,
   onXAccountConnected,
@@ -386,43 +392,73 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
 
   if (page === 'API Cost') {
     const repliedTotal = posts.filter((p) => p.status === 'Replied').length;
-    const totalSpend = Number((apiSpendUsd + repliedTotal * 0.015).toFixed(3));
+    const liveReads = xApiUsage?.projectUsage ?? apiReadsCount;
+    const liveReadSpend = xApiUsage?.estimatedSpendUsd ?? apiSpendUsd;
+    const totalSpend = Number((liveReadSpend + repliedTotal * 0.015).toFixed(2));
     const pct = Math.min(100, Math.round((totalSpend / adminSettings.monthlyBudgetUsd) * 100));
+
+    const dailyBars = xApiUsage?.dailyUsage?.length
+      ? (() => {
+          const slice = xApiUsage.dailyUsage.slice(-7);
+          const maxReads = Math.max(1, ...slice.map((d) => d.reads));
+          return slice.map((d) => ({
+            day: d.label,
+            readsPct: Math.max(12, Math.round((d.reads / maxReads) * 90)),
+            writePct: 8,
+            cost: `${d.reads} reads ($${d.estimatedCostUsd.toFixed(2)})`,
+          }));
+        })()
+      : DAILY_COST_BARS;
+
+    const todayReads =
+      xApiUsage?.dailyUsage?.length
+        ? xApiUsage.dailyUsage[xApiUsage.dailyUsage.length - 1].reads
+        : 0;
 
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-        <div className="kpi-grid">
+        <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <div className="kpi-card coral-featured">
-            <div className="kpi-label"><span>Live Session Spend</span></div>
+            <div className="kpi-label"><span>Live X Project Spend</span></div>
             <div className="kpi-num">${totalSpend.toFixed(2)}</div>
-            <div className="kpi-trend">of ${adminSettings.monthlyBudgetUsd} monthly cap</div>
+            <div className="kpi-trend">
+              of ${adminSettings.monthlyBudgetUsd} monthly cap · resets day {xApiUsage?.capResetDay ?? 10}
+            </div>
           </div>
           <div className="kpi-card">
-            <div className="kpi-label"><span>Live Post Reads ($0.005)</span></div>
-            <div className="kpi-num">{apiReadsCount.toLocaleString()}</div>
-            <div className="kpi-trend">${apiSpendUsd.toFixed(3)} · deduped</div>
+            <div className="kpi-label"><span>Live X Post Reads ($0.005)</span></div>
+            <div className="kpi-num">{liveReads.toLocaleString()}</div>
+            <div className="kpi-trend">
+              ${liveReadSpend.toFixed(2)} total · {todayReads} today
+            </div>
           </div>
           <div className="kpi-card">
             <div className="kpi-label"><span>Verified Replies ($0.015)</span></div>
             <div className="kpi-num">{repliedTotal}</div>
             <div className="kpi-trend">${(repliedTotal * 0.015).toFixed(3)} · live verified</div>
           </div>
-          <div className="kpi-card">
-            <div className="kpi-label"><span>Auto-Pause Threshold</span></div>
-            <div className="kpi-num">90%</div>
-            <div className="kpi-trend">Alert at 80% · Pause at 90%</div>
-          </div>
         </div>
 
         <div className="bento-2col">
-          {/* Finexy Hatched Bar Chart */}
+          {/* Live X API Usage Chart */}
           <div className="kpi-card">
-            <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 6 }}>
-              <strong style={{ fontSize: 14.5 }}>Daily X API Spend (Reads vs. Replies)</strong>
-              <span style={{ fontSize: 12, color: 'var(--muted)' }}>Last 7 days</span>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 6 }}>
+              <strong style={{ fontSize: 14.5 }}>
+                Daily X API Usage ({xApiUsage ? 'Live from X API v2' : 'Session'})
+              </strong>
+              <button
+                type="button"
+                className="btn"
+                style={{ padding: '4px 10px', fontSize: 11.5 }}
+                onClick={onRefreshUsage}
+                disabled={loadingUsage}
+              >
+                <RefreshCw size={12} className={loadingUsage ? 'spin-icon' : ''} />
+                {loadingUsage ? 'Syncing...' : 'Refresh Live Usage'}
+              </button>
             </div>
             <div className="hatched-chart">
-              {DAILY_COST_BARS.map((b) => (
+              {dailyBars.map((b) => (
                 <div key={b.day} className="hatched-bar-col" title={`${b.day}: ${b.cost}`}>
                   <div className="hatched-bar-fill" style={{ height: `${b.readsPct}%` }} />
                   <div className="hatched-bar-base" style={{ height: `${b.writePct}%` }} />

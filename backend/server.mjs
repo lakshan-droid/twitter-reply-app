@@ -8,6 +8,7 @@ import {
 import {
   fetchRegionalTrends,
   fetchViralPosts,
+  fetchXApiUsage,
   getXApiConfigStatus,
   handleXOAuth2Callback,
   postTweetReply,
@@ -94,6 +95,20 @@ export async function handleXApiRequest(req, res) {
 
   if (url.pathname === '/api/x/health' && req.method === 'GET') {
     sendJson(res, 200, getXApiConfigStatus());
+    return true;
+  }
+
+  if (url.pathname === '/api/x/usage' && req.method === 'GET') {
+    try {
+      const days = url.searchParams.get('days') || 30;
+      const result = await fetchXApiUsage({ days });
+      sendJson(res, 200, result);
+    } catch (err) {
+      const status = typeof err?.status === 'number' ? err.status : 500;
+      sendJson(res, status, {
+        error: err?.message || 'Failed to fetch X API usage',
+      });
+    }
     return true;
   }
 

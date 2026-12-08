@@ -202,3 +202,29 @@ export async function fetchRegionalTrendsFromX(params: {
   }
   return data as RegionalTrendsResponse;
 }
+
+export interface XApiUsageResponse {
+  projectId: string | null;
+  projectUsage: number;
+  projectCap: number;
+  capResetDay: number;
+  estimatedSpendUsd: number;
+  dailyUsage: Array<{
+    date: string;
+    label: string;
+    reads: number;
+    estimatedCostUsd: number;
+  }>;
+  fetchedAt: string;
+}
+
+export async function getXApiUsage(days = 30): Promise<XApiUsageResponse> {
+  const res = await fetch(`/api/x/usage?days=${days}`, {
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to load X API usage (${res.status})`);
+  }
+  return data as XApiUsageResponse;
+}

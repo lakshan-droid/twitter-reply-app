@@ -862,6 +862,61 @@ export async function fetchRegionalTrends({
   };
 }
 
+export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}) {
+  const env = loadEnvFile(rootDir);
+  const bearerToken = env.X_API_BEARER_TOKEN;
+  if (!bearerToken) {
+    throw new Error('X_API_BEARER_TOKEN is not configured in .env');
+  }
+
+  const clampedDays = Math.max(1, Math.min(90, Number(days) || 30));
+  const res = await fetch(
+    `https://api.x.com/2/usage/tweets?days=${clampedDays}&usage.fields=daily_project_usage,daily_client_app_usage`,
+    { headers: { Authorization: `Bearer ${bearerToken}` } }
+  );
+  const payload = await res.json().catch(() => ({}));
+  if (!res.ok || !payload?.data) {
+    const detail = payload?.detail || payload?.title || `X Usage API error (${res.status})`;
+    const err = new Error(detail);
+    err.status = res.status;
+    throw err;
+  }
+
+  const d = payload.data;
+  const projectUsage = Number(d.project_usage || 0);
+  const projectCap = Number(d.project_cap || 0);
+  const capResetDay = Number(d.cap_reset_day || 1);
+  const rawDaily = Array.isArray(d.daily_project_usage?.usage)
+    ? d.daily_project_usage.usage
+    : [];
+
+  const dailyUsage = rawDaily
+    .map((item) => {
+      const reads = Number(item.usage || 0);
+      const dt = new Date(item.date);
+      const label = Number.isNaN(dt.getTime())
+        ? String(item.date).slice(0, 10)
+        : dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' });
+      return {
+        date: item.date,
+        label,
+        reads,
+        estimatedCostUsd: Number((reads * 0.005).toFixed(3)),
+      };
+    })
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  return {
+    projectId: d.project_id || null,
+    projectUsage,
+    projectCap,
+    capResetDay,
+    estimatedSpendUsd: Number((projectUsage * 0.005).toFixed(2)),
+    dailyUsage,
+    fetchedAt: new Date().toISOString(),
+  };
+}
+
 export async function fetchViralPosts({
   topic = 'All',
   query = '',

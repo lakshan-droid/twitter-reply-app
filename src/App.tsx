@@ -30,9 +30,11 @@ import {
   fetchLiveViralPosts,
   fetchRegionalTrendsFromX,
   getXAccountStatus,
+  getXApiUsage,
   postReplyToX,
   verifyRepliesBatchOnX,
   XApiError,
+  XApiUsageResponse,
   XAccountStatus,
 } from './utils/xApiClient';
 import { Sidebar } from './components/Sidebar';
@@ -183,6 +185,8 @@ export function App() {
   const [selectedRegionalTrend, setSelectedRegionalTrend] = useState('');
   const [isFetchingRegional, setIsFetchingRegional] = useState(false);
   const [xAccountStatus, setXAccountStatus] = useState<XAccountStatus | null>(null);
+  const [xApiUsage, setXApiUsage] = useState<XApiUsageResponse | null>(null);
+  const [loadingUsage, setLoadingUsage] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
   const actor = teamMembers.find((m) => m.id === actorId) || teamMembers[0];
@@ -240,6 +244,18 @@ export function App() {
       });
   }, []);
 
+  const handleRefreshUsage = async () => {
+    setLoadingUsage(true);
+    try {
+      const usage = await getXApiUsage(30);
+      setXApiUsage(usage);
+    } catch {
+      // ignore if backend not running
+    } finally {
+      setLoadingUsage(false);
+    }
+  };
+
   useEffect(() => {
     if (!isAuthenticated) return;
     getXAccountStatus()
@@ -247,6 +263,7 @@ export function App() {
       .catch(() => {
         // ignore if backend not running
       });
+    void handleRefreshUsage();
   }, [isAuthenticated]);
 
   useEffect(() => {
@@ -1072,6 +1089,9 @@ export function App() {
                 )
               }
               xAccountStatus={xAccountStatus}
+              xApiUsage={xApiUsage}
+              loadingUsage={loadingUsage}
+              onRefreshUsage={() => void handleRefreshUsage()}
               apiReadsCount={apiReadsCount}
               apiSpendUsd={apiSpendUsd}
               onXAccountConnected={(username) =>
