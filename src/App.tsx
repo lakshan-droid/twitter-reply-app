@@ -266,12 +266,10 @@ export function App() {
     const oauthErr = params.get('x_oauth_error');
     const googleErr = params.get('google_error');
     if (connectedUser) {
-      setIsAuthenticated(true);
       setActivePage('Accounts & Team');
       notify(`Connected X account @${connectedUser} — Approve & Post will now tweet live!`);
       window.history.replaceState({}, '', window.location.pathname);
     } else if (oauthErr) {
-      setIsAuthenticated(true);
       setActivePage('Accounts & Team');
       notify(`X OAuth error: ${oauthErr}`);
       window.history.replaceState({}, '', window.location.pathname);

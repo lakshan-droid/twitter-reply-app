@@ -403,8 +403,8 @@ function upsertXAccount(account, rootDir = process.cwd()) {
     accounts.push(entry);
   }
   saveXAccountsStore(accounts, rootDir);
-  void syncXAccountToSupabase(accounts[idx >= 0 ? idx : accounts.length - 1], rootDir);
-  return accounts;
+  const saved = accounts[idx >= 0 ? idx : accounts.length - 1];
+  return { accounts, saved };
 }
 
 async function syncXAccountToSupabase(account, rootDir = process.cwd()) {
@@ -535,7 +535,7 @@ function decodeStatelessOAuthState(state, env) {
 
 export function startXOAuth2(rootDir = process.cwd(), originUrl = 'http://localhost:5173') {
   const env = loadEnvFile(rootDir);
-  const clientId = env.X_OAUTH_CLIENT_ID;
+  const clientId = String(env.X_OAUTH_CLIENT_ID || '').trim().replace(/^["']|["']$/g, '');
   if (!clientId) {
     throw new Error('X_OAUTH_CLIENT_ID is not configured in .env');
   }
@@ -588,28 +588,42 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
     throw new Error('Invalid or expired OAuth state. Please click Authorize with X again.');
   }
   pendingOAuthStates.delete(state);
-  const clientId = env.X_OAUTH_CLIENT_ID;
-  const clientSecret = env.X_OAUTH_CLIENT_SECRET;
-  if (!clientId || !clientSecret) {
-    throw new Error('X_OAUTH_CLIENT_ID and X_OAUTH_CLIENT_SECRET must be set in .env');
+  const clientId = String(env.X_OAUTH_CLIENT_ID || '').trim().replace(/^["']|["']$/g, '');
+  const clientSecret = String(env.X_OAUTH_CLIENT_SECRET || '').trim().replace(/^["']|["']$/g, '');
+  if (!clientId) {
+    throw new Error('X_OAUTH_CLIENT_ID must be set in environment variables');
   }
 
-  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-  const tokenRes = await fetch('https://api.x.com/2/oauth2/token', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Authorization: `Basic ${basicAuth}`,
-    },
-    body: new URLSearchParams({
-      code,
-      grant_type: 'authorization_code',
-      redirect_uri: entry.callbackUrl,
-      code_verifier: entry.codeVerifier,
-    }).toString(),
+  const bodyParams = new URLSearchParams({
+    code,
+    grant_type: 'authorization_code',
+    redirect_uri: entry.callbackUrl,
+    code_verifier: entry.codeVerifier,
+    client_id: clientId,
   });
 
-  const tokenData = await tokenRes.json().catch(() => ({}));
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (clientSecret) {
+    const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+    headers.Authorization = `Basic ${basicAuth}`;
+  }
+
+  let tokenRes = await fetch('https://api.x.com/2/oauth2/token', {
+    method: 'POST',
+    headers,
+    body: bodyParams.toString(),
+  });
+  let tokenData = await tokenRes.json().catch(() => ({}));
+
+  // Retry without Basic header if X app is configured as a Public/Native client
+  if (!tokenRes.ok && clientSecret && String(tokenData?.error_description || tokenData?.error || '').toLowerCase().includes('authorization header')) {
+    tokenRes = await fetch('https://api.x.com/2/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: bodyParams.toString(),
+    });
+    tokenData = await tokenRes.json().catch(() => ({}));
+  }
   if (!tokenRes.ok || !tokenData.access_token) {
     throw new Error(tokenData?.error_description || tokenData?.error || `OAuth2 token exchange failed (${tokenRes.status})`);
   }
@@ -621,7 +635,7 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
   const username = meData?.data?.username || 'x_user';
   const displayName = meData?.data?.name || username;
 
-  upsertXAccount(
+  const { saved } = upsertXAccount(
     {
       username,
       name: displayName,
@@ -631,6 +645,7 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
     },
     rootDir
   );
+  await syncXAccountToSupabase(saved, rootDir);
 
   upsertEnvVars(
     {
@@ -809,7 +824,7 @@ export async function verifyAndSaveXUserTokens({
 
   const username = payload.data.username;
   const displayName = payload.data.name || username;
-  upsertXAccount(
+  const { saved } = upsertXAccount(
     {
       username,
       name: displayName,
@@ -819,6 +834,7 @@ export async function verifyAndSaveXUserTokens({
     },
     rootDir
   );
+  await syncXAccountToSupabase(saved, rootDir);
   upsertEnvVars(
     {
       X_API_ACCESS_TOKEN: accessToken.trim(),
