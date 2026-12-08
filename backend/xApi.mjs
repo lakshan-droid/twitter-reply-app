@@ -437,26 +437,30 @@ async function syncXAccountToSupabase(account, rootDir = process.cwd()) {
   }
 }
 
-export async function ensureXAccountsLoaded(rootDir = process.cwd()) {
+export async function ensureXAccountsLoaded(rootDir = process.cwd(), forceSupabase = isServerlessRuntime()) {
   const existing = loadXAccountsStore(rootDir);
-  if (existing.length > 0) return existing;
+  if (!forceSupabase && existing.length > 0) return existing;
   try {
     if (!(await isSupabaseReady(rootDir))) return existing;
     const rows = await sbRequest('echo_x_accounts?select=*', { rootDir });
     if (!Array.isArray(rows) || rows.length === 0) return existing;
-    const hydrated = rows.map((r) => {
-      const tokens = decryptJson(r.encrypted_tokens, rootDir) || {};
-      return {
-        username: r.username,
-        name: r.name || r.username,
-        label: r.label || 'Company Account',
-        authType: r.auth_type || 'oauth2',
-        accessToken: tokens.accessToken || '',
-        refreshToken: tokens.refreshToken || '',
-        accessTokenSecret: tokens.accessTokenSecret || '',
-        connectedAt: r.connected_at || new Date().toISOString(),
-      };
-    });
+    const hydrated = rows
+      .map((r) => {
+        const tokens = decryptJson(r.encrypted_tokens, rootDir);
+        if (!tokens) return null;
+        return {
+          username: r.username,
+          name: r.name || r.username,
+          label: r.label || 'Company Account',
+          authType: r.auth_type || 'oauth2',
+          accessToken: tokens.accessToken || '',
+          refreshToken: tokens.refreshToken || '',
+          accessTokenSecret: tokens.accessTokenSecret || '',
+          connectedAt: r.connected_at || new Date().toISOString(),
+        };
+      })
+      .filter(Boolean);
+    if (hydrated.length === 0) return existing;
     saveXAccountsStore(hydrated, rootDir);
     return hydrated;
   } catch {
@@ -915,12 +919,21 @@ export async function postTweetReply({
       body: JSON.stringify(bodyPayload),
     });
     if (res.status === 401) {
-      const refreshed = await refreshOAuth2Token(targetAccount, rootDir);
-      if (refreshed) {
+      let nextToken = await refreshOAuth2Token(targetAccount, rootDir);
+      if (!nextToken) {
+        const freshAccounts = await ensureXAccountsLoaded(rootDir, true);
+        const freshTarget = freshAccounts.find(
+          (a) => a.username.toLowerCase() === targetAccount.username.toLowerCase()
+        );
+        if (freshTarget?.accessToken && freshTarget.accessToken !== targetAccount.accessToken) {
+          nextToken = freshTarget.accessToken;
+        }
+      }
+      if (nextToken) {
         res = await fetch(tweetsUrl, {
           method: 'POST',
           headers: {
-            Authorization: `Bearer ${refreshed}`,
+            Authorization: `Bearer ${nextToken}`,
             'Content-Type': 'application/json',
           },
           body: JSON.stringify(bodyPayload),
