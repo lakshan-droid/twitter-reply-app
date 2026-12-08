@@ -1,43 +1,55 @@
 import React, { useState } from 'react';
-import { ArrowRight, Lock, Mail, ShieldCheck } from 'lucide-react';
-import { TEAM_MEMBERS } from '../data/mockData';
+import { ArrowRight, Lock, Mail, User } from 'lucide-react';
+import { TeamMember } from '../types';
+import { loginWithEmail, signupMember, startGoogleLogin } from '../utils/authClient';
 
 interface AuthScreenProps {
-  onLogin: (actorId: number) => void;
+  onLogin: (payload: { user: TeamMember; members: TeamMember[] }) => void;
 }
 
 export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
   const [mode, setMode] = useState<'login' | 'signup'>('login');
-  const [email, setEmail] = useState('lakshan@company.io');
-  const [password, setPassword] = useState('••••••••••••');
   const [name, setName] = useState('');
-  const [twoFactorStep, setTwoFactorStep] = useState(false);
-  const [otp, setOtp] = useState('');
+  const [roleTitle, setRoleTitle] = useState('');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
 
-  const handleEmailSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
-    if (!email.trim() || !password.trim()) {
+    if (!email.trim() || !password) {
       setError('Email and password are required.');
       return;
     }
-    if (!twoFactorStep) {
-      setTwoFactorStep(true);
+    if (mode === 'signup' && !name.trim()) {
+      setError('Full name is required.');
       return;
     }
-    if (otp.trim().length < 4) {
-      setError('Enter your 4–6 digit 2FA code to continue.');
-      return;
-    }
-    const matchedIdx = TEAM_MEMBERS.findIndex(
-      (m) => m.email.toLowerCase() === email.trim().toLowerCase()
-    );
-    onLogin(matchedIdx >= 0 ? matchedIdx : 0);
-  };
 
-  const handleGoogleLogin = () => {
-    onLogin(0);
+    setLoading(true);
+    try {
+      const res =
+        mode === 'login'
+          ? await loginWithEmail({ email: email.trim(), password })
+          : await signupMember({
+              name: name.trim(),
+              email: email.trim(),
+              password,
+              roleTitle: roleTitle.trim() || 'Team Member',
+            });
+
+      if (!res.user) {
+        setError('Authentication failed.');
+        return;
+      }
+      onLogin({ user: res.user, members: res.members });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Authentication failed.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -64,12 +76,16 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           <img
             src="/echo-logo.jpg"
             alt="Echo logo"
-            style={{ width: 40, height: 40, borderRadius: 12, objectFit: 'cover', boxShadow: '0 6px 14px rgba(255, 90, 38, 0.25)' }}
+            style={{
+              width: 40,
+              height: 40,
+              borderRadius: 12,
+              objectFit: 'cover',
+              boxShadow: '0 6px 14px rgba(255, 90, 38, 0.25)',
+            }}
           />
           <div>
-            <div style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.3px' }}>
-              Echo
-            </div>
+            <div style={{ fontWeight: 800, fontSize: 18, letterSpacing: '-0.3px' }}>Echo</div>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               Internal X Viral Reply Workspace
             </div>
@@ -77,167 +93,153 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         </div>
 
         <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 750, letterSpacing: '-0.4px' }}>
-          {twoFactorStep
-            ? 'Two-factor verification'
-            : mode === 'login'
-            ? 'Sign in to Echo'
-            : 'Create team account'}
+          {mode === 'login' ? 'Sign in to Echo' : 'Create team account'}
         </h1>
         <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--muted)' }}>
-          {twoFactorStep
-            ? 'Approvers and team members require 2FA before accessing company X workflows.'
-            : 'Use your company Google account or work email to continue.'}
+          {mode === 'login'
+            ? 'Enter your work email and password to access your team workspace.'
+            : 'Register a real team member account.'}
         </p>
 
-        {!twoFactorStep && (
-          <>
-            <button
-              type="button"
-              className="btn"
-              style={{
-                width: '100%',
-                justifyContent: 'center',
-                padding: '10px 14px',
-                borderRadius: 12,
-                fontWeight: 650,
-                marginBottom: 14,
-              }}
-              onClick={handleGoogleLogin}
-            >
-              <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="#4285F4"
-                  d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.4h6.5c-.3 1.5-1.1 2.8-2.4 3.6v3h3.9c2.3-2.1 3.5-5.2 3.5-8.7z"
-                />
-                <path
-                  fill="#34A853"
-                  d="M12 24c3.2 0 6-1.1 8-2.9l-3.9-3c-1.1.7-2.5 1.2-4.1 1.2-3.1 0-5.8-2.1-6.8-5H1.2v3.1C3.2 21.4 7.3 24 12 24z"
-                />
-                <path
-                  fill="#FBBC05"
-                  d="M5.2 14.3c-.2-.7-.4-1.5-.4-2.3s.1-1.6.4-2.3V6.6H1.2C.4 8.2 0 10.1 0 12s.4 3.8 1.2 5.4l4-3.1z"
-                />
-                <path
-                  fill="#EA4335"
-                  d="M12 4.8c1.8 0 3.3.6 4.6 1.8l3.4-3.4C18 1.2 15.2 0 12 0 7.3 0 3.2 2.6 1.2 6.6l4 3.1c1-2.9 3.7-4.9 6.8-4.9z"
-                />
-              </svg>
-              Continue with Google
-            </button>
+        <button
+          type="button"
+          className="btn"
+          disabled={loading}
+          onClick={async () => {
+            setError('');
+            try {
+              const { authUrl } = await startGoogleLogin();
+              window.location.href = authUrl;
+            } catch (err) {
+              setError(err instanceof Error ? err.message : 'Google Login failed.');
+            }
+          }}
+          style={{
+            width: '100%',
+            justifyContent: 'center',
+            padding: '10px 14px',
+            borderRadius: 12,
+            marginBottom: 14,
+            fontWeight: 650,
+            gap: 9,
+          }}
+        >
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path
+              fill="#4285F4"
+              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
+            />
+            <path
+              fill="#34A853"
+              d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.23 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.03 21.17 7.19 24 12 24Z"
+            />
+            <path
+              fill="#FBBC05"
+              d="M5.02 14.01c-.25-.73-.39-1.51-.39-2.31s.14-1.58.39-2.31V6.25H1.01C.37 7.53 0 8.98 0 10.5s.37 2.97 1.01 4.25l4.01-3.14Z"
+            />
+            <path
+              fill="#EA4335"
+              d="M12 4.85c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.19 0 3.03 2.83 1.01 6.85l4.01 3.14C6 7.04 8.75 4.85 12 4.85Z"
+            />
+          </svg>
+          Continue with Google
+        </button>
 
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                gap: 10,
-                margin: '12px 0',
-                fontSize: 11.5,
-                color: 'var(--muted)',
-              }}
-            >
-              <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-              <span>or with email</span>
-              <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-            </div>
-          </>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
+          <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>or with email</span>
+          <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
+        </div>
 
-        <form onSubmit={handleEmailSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
-          {twoFactorStep ? (
-            <div>
-              <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                6-digit authenticator code
-              </label>
-              <input
-                autoFocus
-                className="reply-textarea"
-                style={{ minHeight: 40, letterSpacing: '0.2em', textAlign: 'center', fontWeight: 700 }}
-                placeholder="123456"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-              />
-            </div>
-          ) : (
+        <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {mode === 'signup' && (
             <>
-              {mode === 'signup' && (
-                <div>
-                  <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                    Full name
-                  </label>
-                  <input
-                    className="reply-textarea"
-                    style={{ minHeight: 40 }}
-                    placeholder="Alex Morgan"
-                    value={name}
-                    onChange={(e) => setName(e.target.value)}
-                    required
-                  />
-                </div>
-              )}
-
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                  <Mail size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                  Work Email
+                  <User size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+                  Full name
                 </label>
                 <input
-                  type="email"
                   className="reply-textarea"
                   style={{ minHeight: 40 }}
-                  placeholder="name@company.io"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="Alex Morgan"
+                  value={name}
+                  onChange={(e) => setName(e.target.value)}
                   required
                 />
               </div>
-
               <div>
                 <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
-                  <Lock size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
-                  Password
+                  Role / Title
                 </label>
                 <input
-                  type="password"
                   className="reply-textarea"
                   style={{ minHeight: 40 }}
-                  placeholder="••••••••••••"
-                  value={password}
-                  onChange={(e) => setPassword(e.target.value)}
-                  required
+                  placeholder="Growth Lead"
+                  value={roleTitle}
+                  onChange={(e) => setRoleTitle(e.target.value)}
                 />
               </div>
             </>
           )}
 
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+              <Mail size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+              Work Email
+            </label>
+            <input
+              type="email"
+              className="reply-textarea"
+              style={{ minHeight: 40 }}
+              placeholder="lakshan@company.io"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              required
+            />
+          </div>
+
+          <div>
+            <label style={{ display: 'block', fontSize: 12, fontWeight: 600, marginBottom: 4 }}>
+              <Lock size={12} style={{ verticalAlign: '-1px', marginRight: 4 }} />
+              Password
+            </label>
+            <input
+              type="password"
+              className="reply-textarea"
+              style={{ minHeight: 40 }}
+              placeholder="At least 6 characters"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              required
+            />
+          </div>
+
           {error && (
-            <div style={{ fontSize: 12, color: 'var(--red)', fontWeight: 600 }}>
-              {error}
-            </div>
+            <div style={{ fontSize: 12, color: 'var(--red)', fontWeight: 600 }}>{error}</div>
           )}
 
           <button
             type="submit"
             className="btn dark"
-            style={{ width: '100%', justifyContent: 'center', padding: '10px 14px', borderRadius: 12, marginTop: 4 }}
+            disabled={loading}
+            style={{
+              width: '100%',
+              justifyContent: 'center',
+              padding: '10px 14px',
+              borderRadius: 12,
+              marginTop: 4,
+            }}
           >
-            {twoFactorStep
-              ? 'Verify & Enter Workspace'
+            {loading
+              ? mode === 'login'
+                ? 'Signing in...'
+                : 'Creating account...'
               : mode === 'login'
-              ? 'Sign in with Email'
+              ? 'Sign in'
               : 'Create Account'}{' '}
             <ArrowRight size={14} />
           </button>
-
-          {twoFactorStep && (
-            <button
-              type="button"
-              className="btn"
-              style={{ width: '100%', justifyContent: 'center', borderRadius: 12 }}
-              onClick={() => setTwoFactorStep(false)}
-            >
-              Back
-            </button>
-          )}
         </form>
 
         <div
@@ -249,23 +251,24 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             justifyContent: 'space-between',
             alignItems: 'center',
             fontSize: 12,
+            gap: 8,
+            flexWrap: 'wrap',
           }}
         >
           <button
             type="button"
             className="atlas-link-btn"
             style={{ color: 'var(--coral)' }}
-            onClick={() => setMode((m) => (m === 'login' ? 'signup' : 'login'))}
+            onClick={() => {
+              setError('');
+              setMode((m) => (m === 'login' ? 'signup' : 'login'));
+            }}
           >
             {mode === 'login' ? 'Need an account? Sign up' : 'Already have an account? Sign in'}
           </button>
-          <button
-            type="button"
-            className="atlas-link-btn"
-            onClick={() => onLogin(0)}
-          >
-            <ShieldCheck size={13} /> Enter as Admin (Lakshan)
-          </button>
+          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+            Default seed: <code>lakshan@company.io</code> / <code>echo1234</code>
+          </span>
         </div>
       </div>
     </div>

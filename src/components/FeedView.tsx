@@ -307,7 +307,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 {filteredPosts.map((post) => {
                   const isChecked = selectedRowIds.has(post.id);
                   const owner =
-                    post.ownerId !== null ? teamMembers[post.ownerId] : null;
+                    post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
                   return (
                     <tr
                       key={post.id}
@@ -434,7 +434,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                               )}
                               {post.approverId !== undefined && (
                                 <div style={{ fontSize: 11.5, color: 'var(--green)', paddingTop: 6, fontWeight: 600 }}>
-                                  Approved by {teamMembers[post.approverId]?.name}
+                                  Approved by {teamMembers.find((m) => m.id === post.approverId)?.name}
                                 </div>
                               )}
                             </div>
@@ -474,7 +474,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
         ) : (
           <div className="cards-grid">
             {filteredPosts.map((post) => {
-              const owner = post.ownerId !== null ? teamMembers[post.ownerId] : null;
+              const owner = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
               return (
                 <article
                   key={post.id}

@@ -21,9 +21,6 @@ interface SidebarProps {
   pendingApprovalCount: number;
   postedCount: number;
   actor: TeamMember;
-  teamMembers: TeamMember[];
-  actorId: number;
-  onChangeActor: (id: number) => void;
   collapsed: boolean;
   onToggleCollapse: () => void;
 }
@@ -34,9 +31,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
   pendingApprovalCount,
   postedCount,
   actor,
-  teamMembers,
-  actorId,
-  onChangeActor,
   collapsed,
   onToggleCollapse,
 }) => {
@@ -62,11 +56,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'API Cost', label: 'API Cost & Limits', icon: <DollarSign size={17} /> },
     { id: 'Admin & Audit', label: 'Settings & Audit', icon: <Settings size={17} /> },
   ];
-
-  const cycleActor = () => {
-    const next = (actorId + 1) % teamMembers.length;
-    onChangeActor(next);
-  };
 
   return (
     <aside
@@ -130,12 +119,10 @@ export const Sidebar: React.FC<SidebarProps> = ({
         ))}
       </nav>
 
-      <button
-        type="button"
+      <div
         className={`atlas-actor-pill ${collapsed ? 'collapsed' : 'expanded'}`}
-        onClick={cycleActor}
-        title={`Acting as ${actor.name} (${actor.roleTitle}) — click to switch team member`}
-        aria-label={`Switch user (current: ${actor.name})`}
+        style={{ cursor: 'default' }}
+        title={`Signed in as ${actor.name} (${actor.roleTitle})`}
       >
         <span className="atlas-avatar-btn" style={{ background: actor.avatarColor, flexShrink: 0 }}>
           {actor.initials}
@@ -150,7 +137,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             </span>
           </span>
         )}
-      </button>
+      </div>
     </aside>
   );
 };

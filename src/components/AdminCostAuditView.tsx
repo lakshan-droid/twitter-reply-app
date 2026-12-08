@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
-import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, RotateCcw, ShieldAlert } from 'lucide-react';
+import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, Plus, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
 import { connectXTokens, startXOAuth2Flow, XAccountStatus } from '../utils/xApiClient';
+import { createTeamMember, deleteTeamMember, updateTeamMember } from '../utils/authClient';
 import {
   AdminSettings,
   AuditEvent,
@@ -9,6 +10,7 @@ import {
   NavPage,
   TeamMember,
   TweetPost,
+  UserRole,
 } from '../types';
 
 interface AdminCostAuditViewProps {
@@ -16,6 +18,8 @@ interface AdminCostAuditViewProps {
   posts: TweetPost[];
   accounts: ConnectedAccount[];
   teamMembers: TeamMember[];
+  actor?: TeamMember;
+  onMembersUpdated?: (members: TeamMember[]) => void;
   auditEvents: AuditEvent[];
   thresholds: CategoryThreshold[];
   adminSettings: AdminSettings;
@@ -43,6 +47,8 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   posts,
   accounts,
   teamMembers,
+  actor,
+  onMembersUpdated,
   auditEvents,
   thresholds,
   adminSettings,
@@ -57,6 +63,44 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   const [accessToken, setAccessToken] = useState('');
   const [accessTokenSecret, setAccessTokenSecret] = useState('');
   const [connecting, setConnecting] = useState(false);
+
+  const [newMemberName, setNewMemberName] = useState('');
+  const [newMemberEmail, setNewMemberEmail] = useState('');
+  const [newMemberPassword, setNewMemberPassword] = useState('');
+  const [newMemberTitle, setNewMemberTitle] = useState('');
+  const [newMemberRole, setNewMemberRole] = useState<UserRole>('Member');
+  const [addingMember, setAddingMember] = useState(false);
+
+  const isAdmin = actor?.role === 'Admin';
+
+  const handleAddMember = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newMemberName.trim() || !newMemberEmail.trim() || newMemberPassword.length < 6) {
+      onNotify('Provide name, valid email, and password (6+ chars).');
+      return;
+    }
+    setAddingMember(true);
+    try {
+      const res = await createTeamMember({
+        name: newMemberName.trim(),
+        email: newMemberEmail.trim(),
+        password: newMemberPassword,
+        roleTitle: newMemberTitle.trim() || 'Team Member',
+        role: newMemberRole,
+      });
+      onMembersUpdated?.(res.members);
+      setNewMemberName('');
+      setNewMemberEmail('');
+      setNewMemberPassword('');
+      setNewMemberTitle('');
+      setNewMemberRole('Member');
+      onNotify(`Added team member ${res.member.name} (${res.member.role})`);
+    } catch (err) {
+      onNotify(err instanceof Error ? err.message : 'Failed to add member');
+    } finally {
+      setAddingMember(false);
+    }
+  };
 
   const handleConnectX = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -99,49 +143,57 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
             )}
           </div>
           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
-            Clicking <strong>Approve &amp; Post</strong> posts directly to your X account via{' '}
-            <code>POST /2/tweets</code>. Click <strong>Authorize with X</strong> below (OAuth 2.0) or paste OAuth 1.0a Access Tokens.
+            Clicking <strong>Approve &amp; Post</strong> (Admin only) posts directly to the connected company X account via{' '}
+            <code>POST /2/tweets</code>.
           </p>
-          <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
-            <button
-              type="button"
-              className="btn dark"
-              onClick={async () => {
-                try {
-                  const { authUrl } = await startXOAuth2Flow();
-                  window.location.href = authUrl;
-                } catch (err) {
-                  onNotify(err instanceof Error ? err.message : 'Failed to start X authorization');
-                }
-              }}
-            >
-              <ExternalLink size={14} /> {xAccountStatus?.canPost ? 'Re-authorize with X (OAuth 2.0)' : 'Authorize with X (OAuth 2.0)'}
-            </button>
-            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-              One-click login using your X OAuth 2.0 Client ID &amp; Secret
-            </span>
-          </div>
-          <form onSubmit={handleConnectX} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-            <input
-              type="password"
-              className="btn"
-              style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
-              placeholder="X Access Token"
-              value={accessToken}
-              onChange={(e) => setAccessToken(e.target.value)}
-            />
-            <input
-              type="password"
-              className="btn"
-              style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
-              placeholder="X Access Token Secret"
-              value={accessTokenSecret}
-              onChange={(e) => setAccessTokenSecret(e.target.value)}
-            />
-            <button type="submit" className="btn dark" disabled={connecting}>
-              {connecting ? 'Verifying...' : xAccountStatus?.canPost ? 'Update X Tokens' : 'Save & Connect X'}
-            </button>
-          </form>
+          {isAdmin ? (
+            <>
+              <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
+                <button
+                  type="button"
+                  className="btn dark"
+                  onClick={async () => {
+                    try {
+                      const { authUrl } = await startXOAuth2Flow();
+                      window.location.href = authUrl;
+                    } catch (err) {
+                      onNotify(err instanceof Error ? err.message : 'Failed to start X authorization');
+                    }
+                  }}
+                >
+                  <ExternalLink size={14} /> {xAccountStatus?.canPost ? 'Re-authorize Company X (OAuth 2.0)' : 'Authorize Company X (OAuth 2.0)'}
+                </button>
+                <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+                  Admin-only: connects the official company X account
+                </span>
+              </div>
+              <form onSubmit={handleConnectX} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <input
+                  type="password"
+                  className="btn"
+                  style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                  placeholder="X Access Token"
+                  value={accessToken}
+                  onChange={(e) => setAccessToken(e.target.value)}
+                />
+                <input
+                  type="password"
+                  className="btn"
+                  style={{ flex: 1, minWidth: 200, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                  placeholder="X Access Token Secret"
+                  value={accessTokenSecret}
+                  onChange={(e) => setAccessTokenSecret(e.target.value)}
+                />
+                <button type="submit" className="btn dark" disabled={connecting}>
+                  {connecting ? 'Verifying...' : xAccountStatus?.canPost ? 'Update X Tokens' : 'Save & Connect X'}
+                </button>
+              </form>
+            </>
+          ) : (
+            <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+              Official company X account connection is managed by Admin (Lakshan).
+            </div>
+          )}
         </div>
 
         <div className="feed-card-shell">
@@ -171,7 +223,12 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
                   <tr key={a.id}>
                     <th>{a.name}</th>
                     <td>{a.department}</td>
-                    <td>{a.authorizedUserIds.map((id) => teamMembers[id]?.name).join(', ')}</td>
+                    <td>
+                      {a.authorizedUserIds
+                        .map((id) => teamMembers.find((m) => m.id === id)?.name)
+                        .filter(Boolean)
+                        .join(', ')}
+                    </td>
                     <td>{a.repliesToday} / {a.dailyCap}</td>
                     <td><span className="status-pill replied">{a.tokenHealth}</span></td>
                   </tr>
@@ -182,30 +239,141 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
         </div>
 
         <div className="feed-card-shell">
-          <div className="feed-tabs-bar" style={{ padding: '14px 18px' }}>
-            <strong style={{ fontSize: 15 }}>Team Members &amp; Security (2FA Enforced)</strong>
+          <div className="feed-tabs-bar" style={{ padding: '14px 18px', flexWrap: 'wrap', gap: 10 }}>
+            <strong style={{ fontSize: 15 }}>Team Members ({teamMembers.length})</strong>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+              {isAdmin ? 'Admin can add members, change roles, or remove accounts' : 'Managed by Admin'}
+            </span>
           </div>
+
+          {isAdmin && (
+            <form
+              onSubmit={handleAddMember}
+              style={{
+                display: 'flex',
+                gap: 8,
+                flexWrap: 'wrap',
+                padding: '12px 18px',
+                borderBottom: '1px solid var(--line)',
+                background: 'var(--surface-subtle)',
+              }}
+            >
+              <input
+                className="btn"
+                style={{ flex: 1, minWidth: 130, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                placeholder="Full name"
+                value={newMemberName}
+                onChange={(e) => setNewMemberName(e.target.value)}
+                required
+              />
+              <input
+                type="email"
+                className="btn"
+                style={{ flex: 1, minWidth: 160, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                placeholder="Email"
+                value={newMemberEmail}
+                onChange={(e) => setNewMemberEmail(e.target.value)}
+                required
+              />
+              <input
+                type="password"
+                className="btn"
+                style={{ width: 140, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                placeholder="Password (6+)"
+                value={newMemberPassword}
+                onChange={(e) => setNewMemberPassword(e.target.value)}
+                required
+              />
+              <input
+                className="btn"
+                style={{ width: 130, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
+                placeholder="Title (e.g. Growth)"
+                value={newMemberTitle}
+                onChange={(e) => setNewMemberTitle(e.target.value)}
+              />
+              <select
+                className="btn"
+                value={newMemberRole}
+                onChange={(e) => setNewMemberRole(e.target.value as UserRole)}
+              >
+                <option value="Member">Member</option>
+                <option value="Approver">Approver</option>
+                <option value="Admin">Admin</option>
+              </select>
+              <button type="submit" className="btn dark" disabled={addingMember}>
+                <Plus size={13} /> {addingMember ? 'Adding...' : 'Add Member'}
+              </button>
+            </form>
+          )}
+
           <div className="table-wrapper" tabIndex={0} role="region" aria-label="Team members">
             <table className="data-table">
               <thead>
                 <tr>
                   <th>Member</th>
+                  <th>Email</th>
                   <th>Title</th>
                   <th>Role</th>
-                  <th>2FA</th>
                   <th>Claims / Replies</th>
+                  {isAdmin && <th></th>}
                 </tr>
               </thead>
               <tbody>
                 {teamMembers.map((m) => (
                   <tr key={m.id}>
-                    <th>{m.name}</th>
+                    <th>
+                      {m.name} {actor?.id === m.id && <span style={{ fontSize: 11, color: 'var(--coral)' }}>(You)</span>}
+                    </th>
+                    <td style={{ fontSize: 12, color: 'var(--muted)' }}>{m.email}</td>
                     <td>{m.roleTitle}</td>
-                    <td><span className="cat-pill">{m.role}</span></td>
-                    <td><span className="status-pill replied">{m.twoFactorEnabled ? '2FA Active' : 'Pending'}</span></td>
                     <td>
-                      {posts.filter((p) => p.ownerId === m.id).length} total
+                      {isAdmin && actor?.id !== m.id ? (
+                        <select
+                          className="btn"
+                          style={{ padding: '3px 8px', fontSize: 11.5 }}
+                          value={m.role}
+                          onChange={async (e) => {
+                            try {
+                              const res = await updateTeamMember(m.id, { role: e.target.value as UserRole });
+                              onMembersUpdated?.(res.members);
+                              onNotify(`Updated ${m.name} to ${e.target.value}`);
+                            } catch (err) {
+                              onNotify(err instanceof Error ? err.message : 'Failed to update role');
+                            }
+                          }}
+                        >
+                          <option value="Member">Member</option>
+                          <option value="Approver">Approver</option>
+                          <option value="Admin">Admin</option>
+                        </select>
+                      ) : (
+                        <span className="cat-pill">{m.role}</span>
+                      )}
                     </td>
+                    <td>{posts.filter((p) => p.ownerId === m.id).length} total</td>
+                    {isAdmin && (
+                      <td>
+                        {actor?.id !== m.id && (
+                          <button
+                            type="button"
+                            className="btn"
+                            style={{ padding: '4px 8px', color: 'var(--red)' }}
+                            title={`Remove ${m.name}`}
+                            onClick={async () => {
+                              try {
+                                const res = await deleteTeamMember(m.id);
+                                onMembersUpdated?.(res.members);
+                                onNotify(`Removed ${m.name}`);
+                              } catch (err) {
+                                onNotify(err instanceof Error ? err.message : 'Failed to remove member');
+                              }
+                            }}
+                          >
+                            <Trash2 size={13} />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 ))}
               </tbody>

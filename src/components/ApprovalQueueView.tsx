@@ -23,7 +23,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
   const [reasons, setReasons] = useState<Record<number, string>>({});
 
   const pending = posts.filter((p) => p.status === 'Pending approval');
-  const isApprover = actor.role === 'Approver' || actor.role === 'Admin';
+  const isApprover = actor.role === 'Admin';
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
@@ -36,7 +36,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
         </div>
         {!isApprover && (
           <span className="status-pill claimed">
-            Viewing as {actor.roleTitle} (Read-only — switch to CTO to approve)
+            Viewing as {actor.roleTitle} (Read-only — only Admin posts to the company X account)
           </span>
         )}
       </div>
@@ -48,7 +48,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
         </div>
       ) : (
         pending.map((post) => {
-          const author = post.ownerId !== null ? teamMembers[post.ownerId] : null;
+          const author = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
           const isSelf = post.ownerId === actor.id;
           const draftVal = edits[post.id] ?? post.draftText ?? '';
 

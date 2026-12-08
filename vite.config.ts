@@ -7,7 +7,11 @@ function xApiDevMiddleware(): Plugin {
     name: 'x-api-dev-middleware',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
-        if (!req.url?.startsWith('/api/x/')) {
+        if (
+          !req.url?.startsWith('/api/x/') &&
+          !req.url?.startsWith('/api/auth/') &&
+          !req.url?.startsWith('/api/members')
+        ) {
           return next();
         }
         const handled = await handleXApiRequest(req, res);

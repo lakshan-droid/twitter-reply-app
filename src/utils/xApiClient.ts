@@ -39,6 +39,7 @@ export async function fetchLiveViralPosts(params: {
   const res = await fetch('/api/x/viral', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(params),
   });
 
@@ -50,7 +51,7 @@ export async function fetchLiveViralPosts(params: {
 }
 
 export async function getXAccountStatus(): Promise<XAccountStatus> {
-  const res = await fetch('/api/x/health');
+  const res = await fetch('/api/x/health', { credentials: 'include' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok) {
     throw new Error(data?.error || 'Failed to check X account status');
@@ -65,6 +66,7 @@ export async function connectXTokens(params: {
   const res = await fetch('/api/x/connect-tokens', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(params),
   });
   const data = await res.json().catch(() => ({}));
@@ -75,7 +77,7 @@ export async function connectXTokens(params: {
 }
 
 export async function startXOAuth2Flow(): Promise<{ authUrl: string }> {
-  const res = await fetch('/api/x/oauth/start');
+  const res = await fetch('/api/x/oauth/start', { credentials: 'include' });
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data?.authUrl) {
     throw new Error(data?.error || 'Failed to start X OAuth2 flow');
@@ -101,6 +103,7 @@ export async function postReplyToX(params: {
   const res = await fetch('/api/x/reply', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(params),
   });
   const data = await res.json().catch(() => ({}));
@@ -158,6 +161,7 @@ export async function verifyRepliesBatchOnX(params: {
   const res = await fetch('/api/x/verify-batch', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(params),
   });
   const data = await res.json().catch(() => ({}));
@@ -189,6 +193,7 @@ export async function fetchRegionalTrendsFromX(params: {
   const res = await fetch('/api/x/trends', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
     body: JSON.stringify(params),
   });
   const data = await res.json().catch(() => ({}));

@@ -18,12 +18,14 @@ import {
   RegionalTrend,
   SortOption,
   StatusFilter,
+  TeamMember,
   TopicCategory,
   TweetPost,
   ViewMode,
   WatchlistAccount,
 } from './types';
 import { formatNowTime } from './utils/replyHelpers';
+import { getSession, logoutSession } from './utils/authClient';
 import {
   fetchLiveViralPosts,
   fetchRegionalTrendsFromX,
@@ -130,6 +132,8 @@ export function App() {
   const [thresholds, setThresholds] = useState<CategoryThreshold[]>(INITIAL_THRESHOLDS);
   const [adminSettings, setAdminSettings] = useState<AdminSettings>(INITIAL_ADMIN_SETTINGS);
 
+  const [teamMembers, setTeamMembers] = useState<TeamMember[]>(TEAM_MEMBERS);
+  const [authChecking, setAuthChecking] = useState(true);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('echo-theme') === 'dark';
@@ -181,7 +185,7 @@ export function App() {
   const [xAccountStatus, setXAccountStatus] = useState<XAccountStatus | null>(null);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
 
-  const actor = TEAM_MEMBERS[actorId] || TEAM_MEMBERS[0];
+  const actor = teamMembers.find((m) => m.id === actorId) || teamMembers[0];
   const notify = (msg: string) => setToast(msg);
 
   useEffect(() => {
@@ -204,6 +208,7 @@ export function App() {
     const params = new URLSearchParams(window.location.search);
     const connectedUser = params.get('x_connected');
     const oauthErr = params.get('x_oauth_error');
+    const googleErr = params.get('google_error');
     if (connectedUser) {
       setIsAuthenticated(true);
       setActivePage('Accounts & Team');
@@ -214,13 +219,34 @@ export function App() {
       setActivePage('Accounts & Team');
       notify(`X OAuth error: ${oauthErr}`);
       window.history.replaceState({}, '', window.location.pathname);
+    } else if (googleErr) {
+      notify(`Google Sign-In error: ${googleErr}`);
+      window.history.replaceState({}, '', window.location.pathname);
     }
 
+    getSession()
+      .then((res) => {
+        if (res.authenticated && res.user) {
+          setTeamMembers(res.members.length ? res.members : TEAM_MEMBERS);
+          setActorId(res.user.id);
+          setIsAuthenticated(true);
+        }
+      })
+      .catch(() => {
+        // ignore if backend not running
+      })
+      .finally(() => {
+        setAuthChecking(false);
+      });
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
     getXAccountStatus()
       .then(setXAccountStatus)
       .catch(() => {
         // ignore if backend not running
       });
+  }, [isAuthenticated]);
   }, []);
 
   useEffect(() => {
@@ -486,8 +512,8 @@ export function App() {
   const handleApproveAndPost = async (postId: number, finalText: string) => {
     const post = posts.find((p) => p.id === postId);
     if (!post) return;
-    if (actor.role === 'Member' || post.ownerId === actorId) {
-      notify('Security rule: Only another Approver or Admin can approve this draft.');
+    if (actor.role !== 'Admin') {
+      notify('Security rule: Only Admin (Lakshan) can approve and post to the company X account.');
       return;
     }
     if (adminSettings.pauseAllPosting) {
@@ -774,13 +800,22 @@ export function App() {
     month: 'long',
   });
 
+  if (authChecking) {
+    return (
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)', color: 'var(--muted)', fontSize: 13 }}>
+        Checking session...
+      </div>
+    );
+  }
+
   if (!isAuthenticated) {
     return (
       <AuthScreen
-        onLogin={(id) => {
-          setActorId(id);
+        onLogin={({ user, members }) => {
+          if (members.length > 0) setTeamMembers(members);
+          setActorId(user.id);
           setIsAuthenticated(true);
-          notify(`Signed in as ${TEAM_MEMBERS[id]?.name || 'Lakshan'}`);
+          notify(`Signed in as ${user.name} (${user.role})`);
         }}
       />
     );
@@ -794,12 +829,6 @@ export function App() {
         pendingApprovalCount={pendingApprovalCount}
         postedCount={postedCount}
         actor={actor}
-        teamMembers={TEAM_MEMBERS}
-        actorId={actorId}
-        onChangeActor={(id) => {
-          setActorId(id);
-          notify(`Switched to ${TEAM_MEMBERS[id].name} (${TEAM_MEMBERS[id].roleTitle})`);
-        }}
         collapsed={sidebarCollapsed}
         onToggleCollapse={() => {
           setSidebarCollapsed((prev) => {
@@ -858,7 +887,11 @@ export function App() {
             <button
               type="button"
               className="atlas-bell-btn"
-              onClick={() => setIsAuthenticated(false)}
+              onClick={() => {
+                void logoutSession();
+                setIsAuthenticated(false);
+                notify('Signed out');
+              }}
               aria-label="Sign out"
               title="Sign out"
             >
@@ -883,7 +916,7 @@ export function App() {
           <AtlasOverview
             posts={posts}
             actor={actor}
-            teamMembers={TEAM_MEMBERS}
+            teamMembers={teamMembers}
             adminSettings={adminSettings}
             onNavigate={setActivePage}
             onOpenPost={(id) => setDrawerPostId(id)}
@@ -904,7 +937,7 @@ export function App() {
           <FeedView
             posts={posts}
             filteredPosts={filteredPosts}
-            teamMembers={TEAM_MEMBERS}
+            teamMembers={teamMembers}
             showStats={showStats}
             onToggleStats={() => setShowStats((v) => !v)}
             viewMode={viewMode}
@@ -975,7 +1008,7 @@ export function App() {
           <ApprovalQueueView
             posts={posts}
             actor={actor}
-            teamMembers={TEAM_MEMBERS}
+            teamMembers={teamMembers}
             adminSettings={adminSettings}
             onApproveAndPost={handleApproveAndPost}
             onReject={handleRejectDraft}
@@ -985,7 +1018,7 @@ export function App() {
         {activePage === 'Posted Links' && (
           <PostedLinksView
             posts={posts}
-            teamMembers={TEAM_MEMBERS}
+            teamMembers={teamMembers}
             onOpenPost={(id) => setDrawerPostId(id)}
           />
         )}
@@ -1024,7 +1057,9 @@ export function App() {
               page={activePage}
               posts={posts}
               accounts={CONNECTED_ACCOUNTS}
-              teamMembers={TEAM_MEMBERS}
+              teamMembers={teamMembers}
+              actor={actor}
+              onMembersUpdated={setTeamMembers}
               auditEvents={auditEvents}
               thresholds={thresholds}
               adminSettings={adminSettings}
@@ -1057,7 +1092,7 @@ export function App() {
         post={drawerPost}
         allPosts={posts}
         actor={actor}
-        teamMembers={TEAM_MEMBERS}
+        teamMembers={teamMembers}
         accounts={CONNECTED_ACCOUNTS}
         adminSettings={adminSettings}
         draftText={currentDrawerDraft.text}

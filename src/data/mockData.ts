@@ -60,8 +60,8 @@ export const TEAM_MEMBERS: TeamMember[] = [
   {
     id: 4,
     name: 'Elon',
-    roleTitle: 'Strategy & Approver',
-    role: 'Approver',
+    roleTitle: 'Strategy Lead',
+    role: 'Member',
     department: 'Strategy',
     email: 'elon@company.io',
     avatarColor: '#7c3aed',

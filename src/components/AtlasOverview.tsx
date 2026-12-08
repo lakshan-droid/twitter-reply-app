@@ -89,10 +89,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   ).length;
   const unclaimedCount = posts.filter((p) => p.status === 'New').length;
 
-  const canApproveTop =
-    topPending &&
-    (actor.role === 'Approver' || actor.role === 'Admin') &&
-    topPending.ownerId !== actor.id;
+  const canApproveTop = Boolean(topPending && actor.role === 'Admin');
 
   return (
     <div className="atlas-grid">
@@ -294,7 +291,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
         <div className="cards-grid" style={{ padding: 0 }}>
           {visiblePosts.map((post) => {
-            const postOwner = post.ownerId !== null ? teamMembers[post.ownerId] : null;
+            const postOwner = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
             return (
               <article
                 key={post.id}
@@ -432,7 +429,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
                         {post.approverId !== undefined && (
                           <div style={{ fontSize: 11.5, color: 'var(--green)', padding: '6px 4px 0', fontWeight: 600 }}>
-                            Approved by {teamMembers[post.approverId]?.name}
+                            Approved by {teamMembers.find((m) => m.id === post.approverId)?.name}
                           </div>
                         )}
 

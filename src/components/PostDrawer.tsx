@@ -109,13 +109,11 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   const authorizedAccounts = accounts.filter(
     (a) => a.connected && a.authorizedUserIds.includes(actor.id)
   );
-  const owner = post.ownerId !== null ? teamMembers[post.ownerId] : null;
+  const owner = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
   const mine = post.ownerId === actor.id;
   const lockedByOther =
     post.status === 'Claimed' && post.ownerId !== null && !mine;
-  const canApprove =
-    (actor.role === 'Approver' || actor.role === 'Admin') &&
-    post.ownerId !== actor.id;
+  const canApprove = actor.role === 'Admin';
 
   const currentText =
     post.status === 'Pending approval' ? post.draftText || draftText : draftText;
@@ -265,7 +263,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 <p style={{ margin: '0 0 8px', fontSize: 13 }}>{post.draftText}</p>
                 <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
                   Drafted by <strong>{owner?.name}</strong> · Approved by{' '}
-                  <strong>{teamMembers[post.approverId ?? 0]?.name}</strong> · {post.doneTime}
+                  <strong>{teamMembers.find((m) => m.id === (post.approverId ?? 0))?.name}</strong> · {post.doneTime}
                 </div>
                 {(post.checkin1h || post.checkin24h) && (
                   <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #bbf7d0', fontSize: 12 }}>

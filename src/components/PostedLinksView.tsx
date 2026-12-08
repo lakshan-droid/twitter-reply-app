@@ -116,8 +116,8 @@ export const PostedLinksView: React.FC<PostedLinksViewProps> = ({
               </thead>
               <tbody>
                 {repliedPosts.map((post) => {
-                  const drafter = post.ownerId !== null ? teamMembers[post.ownerId] : null;
-                  const approver = post.approverId !== undefined ? teamMembers[post.approverId] : null;
+                  const drafter = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
+                  const approver = post.approverId !== undefined ? teamMembers.find((m) => m.id === post.approverId) || null : null;
                   return (
                     <tr key={post.id} onClick={() => onOpenPost(post.id)}>
                       <td>

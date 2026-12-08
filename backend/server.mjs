@@ -1,5 +1,11 @@
 import http from 'node:http';
 import {
+  authenticateRequest,
+  checkRateLimit,
+  getClientIp,
+  handleAuthRequest,
+} from './auth.mjs';
+import {
   fetchRegionalTrends,
   fetchViralPosts,
   getXApiConfigStatus,
@@ -16,9 +22,10 @@ const PORT = Number(process.env.API_PORT || 8000);
 function sendJson(res, status, data) {
   res.writeHead(status, {
     'Content-Type': 'application/json',
-    'Access-Control-Allow-Origin': '*',
-    'Access-Control-Allow-Methods': 'GET,POST,OPTIONS',
-    'Access-Control-Allow-Headers': 'Content-Type',
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'no-referrer',
+    'Cache-Control': 'no-store',
   });
   res.end(JSON.stringify(data));
 }
@@ -45,12 +52,45 @@ function readJsonBody(req) {
 }
 
 export async function handleXApiRequest(req, res) {
+  if (await handleAuthRequest(req, res, readJsonBody)) {
+    return true;
+  }
+
   if (req.method === 'OPTIONS') {
     sendJson(res, 204, {});
     return true;
   }
 
   const url = new URL(req.url || '/', 'http://localhost');
+
+  if (url.pathname.startsWith('/api/x/')) {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(`xapi:${ip}`, 60, 60_000);
+    if (!limit.allowed) {
+      sendJson(res, 429, { error: `Rate limit exceeded. Retry in ${limit.retryAfterSec}s.` });
+      return true;
+    }
+
+    if (url.pathname !== '/api/x/callback') {
+      const sessionUser = authenticateRequest(req);
+      if (!sessionUser) {
+        sendJson(res, 401, { error: 'Authentication required.' });
+        return true;
+      }
+
+      const adminOnlyPaths = new Set([
+        '/api/x/oauth/start',
+        '/api/x/connect-tokens',
+        '/api/x/reply',
+      ]);
+      if (adminOnlyPaths.has(url.pathname) && sessionUser.role !== 'Admin') {
+        sendJson(res, 403, {
+          error: 'Only Admin (Lakshan) can manage or post from the official company X account.',
+        });
+        return true;
+      }
+    }
+  }
 
   if (url.pathname === '/api/x/health' && req.method === 'GET') {
     sendJson(res, 200, getXApiConfigStatus());

@@ -4,3 +4,4 @@ dist/
 .env
 .env.*
 *.local
+backend/auth-db.json
