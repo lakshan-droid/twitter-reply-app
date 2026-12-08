@@ -55,6 +55,14 @@ export function isServerlessRuntime() {
   return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
 }
 
+export function cleanEnvToken(val) {
+  return String(val || '')
+    .trim()
+    .replace(/^["']|["']$/g, '')
+    .replace(/^Bearer\s+/i, '')
+    .trim();
+}
+
 export function getRuntimeDataDir(rootDir = process.cwd()) {
   if (isServerlessRuntime()) {
     return '/tmp/xreply-data';
@@ -1146,7 +1154,7 @@ export async function fetchRegionalTrends({
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
+  const bearerToken = cleanEnvToken(env.X_API_BEARER_TOKEN);
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
@@ -1246,7 +1254,7 @@ export async function fetchRegionalTrends({
 
 export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
+  const bearerToken = cleanEnvToken(env.X_API_BEARER_TOKEN);
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
@@ -1398,7 +1406,7 @@ export async function fetchViralPosts({
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
+  const bearerToken = cleanEnvToken(env.X_API_BEARER_TOKEN);
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
