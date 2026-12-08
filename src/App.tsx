@@ -178,7 +178,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [isFetchingLive, setIsFetchingLive] = useState(false);
   const [hasAutoFetched, setHasAutoFetched] = useState(false);
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [fetchIntervalSec, setFetchIntervalSec] = useState<number>(() => {
     const val = Number(localStorage.getItem('xreply-fetch-interval-sec') || 1800);
     return val >= 15 ? val : 1800;
@@ -936,11 +936,11 @@ export function App() {
   };
 
   useEffect(() => {
-    if (isAuthenticated && !hasAutoFetched) {
+    if (isAuthenticated && autoRefreshEnabled && !hasAutoFetched) {
       setHasAutoFetched(true);
       void handleFetchLivePosts('All', undefined, true, 'Initial');
     }
-  }, [isAuthenticated, hasAutoFetched]);
+  }, [isAuthenticated, autoRefreshEnabled, hasAutoFetched]);
 
   // Automatic configurable-interval live tweet refresh (incremental since_id)
   useEffect(() => {

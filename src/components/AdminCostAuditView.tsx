@@ -76,7 +76,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   fetchIntervalSec = 1800,
   onChangeFetchIntervalSec,
   nextFetchAtMs = 0,
-  autoRefreshEnabled = true,
+  autoRefreshEnabled = false,
   onToggleAutoRefresh,
   isFetchingLive = false,
   onFetchNow,
@@ -544,7 +544,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
               <option value={45}>Every 45s</option>
             </select>
             <button type="button" className="btn" onClick={onToggleAutoRefresh}>
-              {autoRefreshEnabled ? 'Pause Auto' : 'Resume Auto'}
+              {autoRefreshEnabled ? 'Pause Auto' : 'Start Auto'}
             </button>
             <button
               type="button"
