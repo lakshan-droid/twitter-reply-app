@@ -238,6 +238,7 @@ export function App() {
       .finally(() => {
         setAuthChecking(false);
       });
+  }, []);
 
   useEffect(() => {
     if (!isAuthenticated) return;
@@ -247,7 +248,6 @@ export function App() {
         // ignore if backend not running
       });
   }, [isAuthenticated]);
-  }, []);
 
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', darkMode ? 'dark' : 'light');
