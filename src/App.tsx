@@ -179,7 +179,7 @@ export function App() {
   const [toast, setToast] = useState<string | null>(null);
   const [isFetchingLive, setIsFetchingLive] = useState(false);
   const [hasAutoFetched, setHasAutoFetched] = useState(false);
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
   const [fetchIntervalSec, setFetchIntervalSec] = useState<number>(() => {
     const val = Number(localStorage.getItem('xreply-fetch-interval-sec') || 1800);
     return val >= 15 ? val : 1800;
