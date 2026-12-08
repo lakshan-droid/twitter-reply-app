@@ -70,6 +70,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [topicFilter, setTopicFilter] = useState<string>('All');
+  const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'velocity'>('recent');
 
   useEffect(() => {
     if (openDropdownId === null) return;
@@ -85,7 +86,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
     };
   }, [openDropdownId]);
 
-  const visiblePosts =
+  const filteredPosts =
     topicFilter === 'All'
       ? posts
       : topicFilter === 'Watchlist'
@@ -95,6 +96,19 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             p.subtopic === topicFilter ||
             p.categories.includes(topicFilter as TweetPost['categories'][number])
         );
+
+  const visiblePosts = [...filteredPosts].sort((a, b) => {
+    if (sortMode === 'recent') {
+      if ((a.ageMin ?? 999999) !== (b.ageMin ?? 999999)) {
+        return (a.ageMin ?? 999999) - (b.ageMin ?? 999999);
+      }
+      return b.id - a.id;
+    }
+    if (sortMode === 'velocity') {
+      return (b.momentum || 0) - (a.momentum || 0);
+    }
+    return b.likes * 3 + b.reposts * 4 + b.replies * 2 - (a.likes * 3 + a.reposts * 4 + a.replies * 2);
+  });
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
@@ -136,44 +150,47 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             <strong>@company_official</strong>, and {pendingPosts.length} waiting for approval.
           </p>
 
-          <div className="atlas-brief-foot">
-            <button
-              type="button"
-              className="btn dark"
-              style={{ borderRadius: 999, padding: '6px 13px', fontSize: 12 }}
-              onClick={onOpenAddModal}
-            >
-              <Plus size={13} /> Add Tweet Link
-            </button>
-            <button
-              type="button"
-              className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
-              style={{ borderRadius: 999, padding: '6px 12px', fontSize: 11.5 }}
-              onClick={onToggleAutoRefresh}
-              title={`Automatically fetch new viral X posts every ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`}
-            >
-              <span
-                style={{
-                  width: 7,
-                  height: 7,
-                  borderRadius: '50%',
-                  background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
-                  display: 'inline-block',
-                }}
-              />
-              {autoRefreshEnabled
-                ? (() => {
-                    const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
-                    const mins = Math.floor(secLeft / 60);
-                    const secs = secLeft % 60;
-                    const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-                    return `Live ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · Next ${label}`;
-                  })()
-                : `Auto Off · ${lastSyncedLabel}`}
-            </button>
+          <div className="atlas-brief-foot" style={{ gap: 8, flexWrap: 'nowrap', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', minWidth: 0 }}>
+              <button
+                type="button"
+                className="btn dark"
+                style={{ borderRadius: 999, padding: '6px 11px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                onClick={onOpenAddModal}
+              >
+                <Plus size={12} /> Add Tweet Link
+              </button>
+              <button
+                type="button"
+                className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
+                style={{ borderRadius: 999, padding: '6px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                onClick={onToggleAutoRefresh}
+                title={`Automatically fetch new viral X posts every ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`}
+              >
+                <span
+                  style={{
+                    width: 7,
+                    height: 7,
+                    borderRadius: '50%',
+                    background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
+                    display: 'inline-block',
+                  }}
+                />
+                {autoRefreshEnabled
+                  ? (() => {
+                      const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
+                      const mins = Math.floor(secLeft / 60);
+                      const secs = secLeft % 60;
+                      const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+                      return `${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · ${label}`;
+                    })()
+                  : `Auto Off · ${lastSyncedLabel}`}
+              </button>
+            </div>
             <button
               type="button"
               className="atlas-link-btn"
+              style={{ whiteSpace: 'nowrap', flexShrink: 0 }}
               onClick={() => onNavigate('Feed')}
             >
               Open full table <ArrowRight size={13} />
@@ -302,6 +319,17 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                 </button>
               )
             )}
+            <select
+              aria-label="Sort trending tweets"
+              className="atlas-pill-btn"
+              value={sortMode}
+              onChange={(e) => setSortMode(e.target.value as 'recent' | 'engagement' | 'velocity')}
+              style={{ cursor: 'pointer', fontWeight: 600 }}
+            >
+              <option value="recent">Most Recent</option>
+              <option value="engagement">Top Engagement</option>
+              <option value="velocity">Fastest Rising</option>
+            </select>
             <button
               type="button"
               className="atlas-pill-btn"

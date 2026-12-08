@@ -53,7 +53,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'My Drafts', label: 'My Drafts', icon: <FileEdit size={17} /> },
     { id: 'Watchlist', label: 'Watchlist', icon: <Eye size={17} /> },
     { id: 'Accounts & Team', label: 'Accounts & Team', icon: <Users size={17} /> },
-    { id: 'API Cost', label: 'API Cost & Limits', icon: <DollarSign size={17} /> },
+    ...(actor.role === 'Admin'
+      ? [{ id: 'API Cost' as NavPage, label: 'API Cost & Limits', icon: <DollarSign size={17} /> }]
+      : []),
     { id: 'Admin & Audit', label: 'Settings & Audit', icon: <Settings size={17} /> },
   ];
 

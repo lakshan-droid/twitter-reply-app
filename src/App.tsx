@@ -1189,17 +1189,17 @@ export function App() {
                 hour: '2-digit',
                 minute: '2-digit',
               });
-              const budgetUsed = apiSpendUsd.toFixed(2);
-              const budgetCap = 100;
               return (
                 <button
                   type="button"
                   className="btn"
-                  onClick={() => setActivePage('API Cost')}
+                  onClick={() => {
+                    if (actor.role === 'Admin') setActivePage('API Cost');
+                  }}
                   title={
                     autoRefreshEnabled
-                      ? `Auto-sync every 30m · Next fetch at ${nextTimeStr} · Daily budget: $${budgetUsed} / $${budgetCap}`
-                      : `Auto-sync paused · Daily budget: $${budgetUsed} / $${budgetCap}`
+                      ? `Auto-sync every 30m · Next fetch at ${nextTimeStr}`
+                      : 'Auto-sync paused'
                   }
                   style={{
                     borderRadius: 999,
@@ -1209,6 +1209,7 @@ export function App() {
                     display: 'inline-flex',
                     alignItems: 'center',
                     gap: 6,
+                    cursor: actor.role === 'Admin' ? 'pointer' : 'default',
                   }}
                 >
                   <span
@@ -1227,8 +1228,8 @@ export function App() {
                   {isFetchingLive
                     ? 'Syncing...'
                     : autoRefreshEnabled
-                    ? `Next: ${countdown} (${nextTimeStr}) · $${budgetUsed}/$${budgetCap}`
-                    : `Auto Off · $${budgetUsed}/$${budgetCap}`}
+                    ? `Next: ${countdown} (${nextTimeStr})`
+                    : 'Auto Off'}
                 </button>
               );
             })()}
