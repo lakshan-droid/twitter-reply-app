@@ -661,28 +661,40 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
 
 async function refreshOAuth2Token(targetAccount = null, rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  const clientId = env.X_OAUTH_CLIENT_ID;
-  const clientSecret = env.X_OAUTH_CLIENT_SECRET;
+  const clientId = String(env.X_OAUTH_CLIENT_ID || '').trim().replace(/^["']|["']$/g, '');
+  const clientSecret = String(env.X_OAUTH_CLIENT_SECRET || '').trim().replace(/^["']|["']$/g, '');
   const refreshToken = targetAccount?.refreshToken || env.X_OAUTH2_REFRESH_TOKEN;
-  if (!clientId || !clientSecret || !refreshToken) return null;
+  if (!clientId || !refreshToken) return null;
 
-  const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
-  const res = await fetch('https://api.x.com/2/oauth2/token', {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/x-www-form-urlencoded',
-      Authorization: `Basic ${basicAuth}`,
-    },
-    body: new URLSearchParams({
-      refresh_token: refreshToken,
-      grant_type: 'refresh_token',
-    }).toString(),
+  const bodyParams = new URLSearchParams({
+    refresh_token: refreshToken,
+    grant_type: 'refresh_token',
+    client_id: clientId,
   });
-  const data = await res.json().catch(() => ({}));
+  const headers = { 'Content-Type': 'application/x-www-form-urlencoded' };
+  if (clientSecret) {
+    const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
+    headers.Authorization = `Basic ${basicAuth}`;
+  }
+
+  let res = await fetch('https://api.x.com/2/oauth2/token', {
+    method: 'POST',
+    headers,
+    body: bodyParams.toString(),
+  });
+  let data = await res.json().catch(() => ({}));
+  if (!res.ok && clientSecret && String(data?.error_description || data?.error || '').toLowerCase().includes('authorization header')) {
+    res = await fetch('https://api.x.com/2/oauth2/token', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+      body: bodyParams.toString(),
+    });
+    data = await res.json().catch(() => ({}));
+  }
   if (!res.ok || !data.access_token) return null;
 
   if (targetAccount?.username) {
-    upsertXAccount(
+    const { saved } = upsertXAccount(
       {
         ...targetAccount,
         accessToken: data.access_token,
@@ -690,6 +702,7 @@ async function refreshOAuth2Token(targetAccount = null, rootDir = process.cwd())
       },
       rootDir
     );
+    await syncXAccountToSupabase(saved, rootDir);
   }
   upsertEnvVars(
     {
@@ -1120,7 +1133,7 @@ export async function fetchRegionalTrends({
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = env.X_API_BEARER_TOKEN;
+  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
@@ -1220,7 +1233,7 @@ export async function fetchRegionalTrends({
 
 export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = env.X_API_BEARER_TOKEN;
+  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
@@ -1372,7 +1385,7 @@ export async function fetchViralPosts({
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
-  const bearerToken = env.X_API_BEARER_TOKEN;
+  const bearerToken = String(env.X_API_BEARER_TOKEN || '').trim().replace(/^["']|["']$/g, '');
   if (!bearerToken) {
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
