@@ -1,7 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadEnvFile } from './xApi.mjs';
+import { getRuntimeDataDir, isServerlessRuntime, loadEnvFile } from './xApi.mjs';
 
 const AVATAR_COLORS = ['#14161a', '#ff5a26', '#0f766e', '#2563eb', '#7c3aed', '#db2777', '#d97706'];
 const SESSION_COOKIE = 'echo_session';
@@ -72,7 +72,16 @@ function enforceHardcodedAdminAccess(db) {
 }
 
 function getDbPath(rootDir = process.cwd()) {
-  return path.join(rootDir, 'backend', 'auth-db.json');
+  return path.join(getRuntimeDataDir(rootDir), 'auth-db.json');
+}
+
+function getStableSessionSecret(rootDir = process.cwd()) {
+  const env = loadEnvFile(rootDir);
+  const seed = env.SESSION_SECRET || env.SUPABASE_SECRET_KEY || env.TOKEN_ENCRYPTION_KEY;
+  if (seed) {
+    return crypto.createHash('sha256').update(`xreply-session:${seed}`).digest('hex');
+  }
+  return crypto.randomBytes(32).toString('hex');
 }
 
 export function hashPassword(password) {
@@ -121,7 +130,9 @@ function ensureAuthDb(rootDir = process.cwd()) {
 
   const defaultPasswordHash = hashPassword('echo1234');
   const seeded = {
-    sessionSecret: crypto.randomBytes(32).toString('hex'),
+    sessionSecret: isServerlessRuntime()
+      ? getStableSessionSecret(rootDir)
+      : crypto.randomBytes(32).toString('hex'),
     nextId: 6,
     users: [
       {

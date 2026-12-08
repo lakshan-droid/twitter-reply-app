@@ -50,6 +50,17 @@ const TOPIC_QUERIES = {
 
 const AVATAR_TONES = ['coral', 'slate', 'emerald', 'indigo'];
 
+export function isServerlessRuntime() {
+  return Boolean(process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME);
+}
+
+export function getRuntimeDataDir(rootDir = process.cwd()) {
+  if (isServerlessRuntime()) {
+    return '/tmp/xreply-data';
+  }
+  return path.join(rootDir, 'backend');
+}
+
 export function loadEnvFile(rootDir = process.cwd()) {
   const envPath = path.join(rootDir, '.env');
   const vars = { ...process.env };
@@ -315,7 +326,7 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
 }
 
 function getXAccountsPath(rootDir = process.cwd()) {
-  return path.join(rootDir, 'backend', 'x-accounts.json');
+  return path.join(getRuntimeDataDir(rootDir), 'x-accounts.json');
 }
 
 export function loadXAccountsStore(rootDir = process.cwd()) {
@@ -654,7 +665,9 @@ function upsertEnvVars(updates, rootDir = process.cwd()) {
     process.env[k] = v;
   }
 
-  fs.writeFileSync(envPath, updatedLines.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n') + '\n', 'utf8');
+  if (!isServerlessRuntime()) {
+    fs.writeFileSync(envPath, updatedLines.filter((l, i, arr) => i < arr.length - 1 || l !== '').join('\n') + '\n', 'utf8');
+  }
 }
 
 export async function verifyAndSaveXUserTokens({
@@ -1174,7 +1187,7 @@ export const TWO_DAY_BUDGET_USD = 200;
 const READ_COST_USD = 0.005;
 
 function getDailySpendPath(rootDir = process.cwd()) {
-  return path.join(rootDir, 'backend', 'daily-spend.json');
+  return path.join(getRuntimeDataDir(rootDir), 'daily-spend.json');
 }
 
 export function getBudgetStatus(rootDir = process.cwd()) {
