@@ -38,6 +38,7 @@ import {
   getXAccountStatus,
   getXApiUsage,
   postReplyToX,
+  startXOAuth2Flow,
   verifyRepliesBatchOnX,
   XApiError,
   XApiUsageResponse,
@@ -308,11 +309,17 @@ export function App() {
 
   useEffect(() => {
     if (!isAuthenticated) return;
-    getXAccountStatus()
-      .then(setXAccountStatus)
-      .catch(() => {
-        // ignore if backend not running
-      });
+    const refreshXStatus = () => {
+      getXAccountStatus()
+        .then(setXAccountStatus)
+        .catch(() => {
+          // ignore if backend not running
+        });
+    };
+    refreshXStatus();
+    const onFocus = () => refreshXStatus();
+    window.addEventListener('focus', onFocus);
+    const statusInterval = setInterval(refreshXStatus, 30_000);
     void handleRefreshUsage();
 
     fetchWorkspaceState()
@@ -352,6 +359,11 @@ export function App() {
       .catch(() => {
         // ignore if backend/supabase not ready
       });
+
+    return () => {
+      window.removeEventListener('focus', onFocus);
+      clearInterval(statusInterval);
+    };
   }, [isAuthenticated]);
 
   // Debounced sync to Supabase whenever workspace data changes
@@ -1063,6 +1075,97 @@ export function App() {
               </span>
               <span className="kbd-chip">⌘K</span>
             </button>
+
+            {(() => {
+              const primaryX =
+                xAccountStatus?.connectedAccounts?.[0]?.username ||
+                xAccountStatus?.connectedUsername ||
+                null;
+              const extraCount = Math.max(
+                0,
+                (xAccountStatus?.connectedAccounts?.length || (primaryX ? 1 : 0)) - 1
+              );
+              const isConnected = Boolean(xAccountStatus?.canPost && primaryX);
+
+              if (isConnected) {
+                return (
+                  <button
+                    type="button"
+                    className="btn"
+                    onClick={() => setActivePage('Accounts & Team')}
+                    title={`Connected X account @${primaryX} — click to manage`}
+                    style={{
+                      borderRadius: 999,
+                      padding: '6px 12px',
+                      fontSize: 12,
+                      fontWeight: 650,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      gap: 7,
+                      borderColor: 'rgba(34, 197, 94, 0.35)',
+                      background: 'rgba(34, 197, 94, 0.1)',
+                      color: '#22c55e',
+                    }}
+                  >
+                    <span
+                      style={{
+                        width: 7,
+                        height: 7,
+                        borderRadius: '50%',
+                        background: '#22c55e',
+                        display: 'inline-block',
+                      }}
+                    />
+                    @{primaryX}
+                    {extraCount > 0 ? ` +${extraCount}` : ''}
+                  </button>
+                );
+              }
+
+              return (
+                <button
+                  type="button"
+                  className="btn dark"
+                  onClick={async () => {
+                    if (actor.role !== 'Admin') {
+                      setActivePage('Accounts & Team');
+                      return;
+                    }
+                    try {
+                      const { authUrl } = await startXOAuth2Flow();
+                      window.location.href = authUrl;
+                    } catch {
+                      setActivePage('Accounts & Team');
+                    }
+                  }}
+                  title={
+                    actor.role === 'Admin'
+                      ? 'Sign in with X (Twitter) to enable live posting'
+                      : 'X account not connected (Admin required)'
+                  }
+                  style={{
+                    borderRadius: 999,
+                    padding: '6px 12px',
+                    fontSize: 12,
+                    fontWeight: 650,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: '#f59e0b',
+                      display: 'inline-block',
+                    }}
+                  />
+                  {actor.role === 'Admin' ? 'Connect X' : 'X Offline'}
+                </button>
+              );
+            })()}
 
             <button
               type="button"

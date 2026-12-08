@@ -320,6 +320,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
           {isAdmin && (
             <form
               onSubmit={handleAddMember}
+              autoComplete="off"
               style={{
                 display: 'flex',
                 gap: 8,
@@ -340,6 +341,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
               <input
                 type="email"
                 className="btn"
+                autoComplete="off"
                 style={{ flex: 1, minWidth: 160, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
                 placeholder="Email"
                 value={newMemberEmail}
@@ -349,6 +351,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
               <input
                 type="password"
                 className="btn"
+                autoComplete="new-password"
                 style={{ width: 140, textAlign: 'left', fontWeight: 400, cursor: 'text' }}
                 placeholder="Password (6+)"
                 value={newMemberPassword}
