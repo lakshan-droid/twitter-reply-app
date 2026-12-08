@@ -7,6 +7,70 @@ const AVATAR_COLORS = ['#14161a', '#ff5a26', '#0f766e', '#2563eb', '#7c3aed', '#
 const SESSION_COOKIE = 'echo_session';
 const SESSION_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 
+export const HARDCODED_ADMIN_EMAILS = new Set([
+  'lakshan@company.io',
+  'lakapple05@gmail.com',
+]);
+
+export function isHardcodedAdminEmail(email) {
+  return HARDCODED_ADMIN_EMAILS.has(String(email || '').trim().toLowerCase());
+}
+
+function enforceHardcodedAdminAccess(db) {
+  let changed = false;
+  for (const user of db.users) {
+    if (isHardcodedAdminEmail(user.email)) {
+      if (user.role !== 'Admin') {
+        user.role = 'Admin';
+        changed = true;
+      }
+      if (user.active === false) {
+        user.active = true;
+        changed = true;
+      }
+    }
+  }
+  const hasPrimary = db.users.some((u) => String(u.email || '').toLowerCase() === 'lakshan@company.io');
+  if (!hasPrimary) {
+    const id = db.nextId++;
+    db.users.unshift({
+      id,
+      name: 'Lakshan',
+      roleTitle: 'Admin & Approver',
+      role: 'Admin',
+      department: 'Executive',
+      email: 'lakshan@company.io',
+      avatarColor: '#14161a',
+      initials: 'LA',
+      twoFactorEnabled: false,
+      active: true,
+      passwordHash: hashPassword('echo1234'),
+      createdAt: new Date().toISOString(),
+    });
+    changed = true;
+  }
+  const hasGoogleAdmin = db.users.some((u) => String(u.email || '').toLowerCase() === 'lakapple05@gmail.com');
+  if (!hasGoogleAdmin) {
+    const id = db.nextId++;
+    db.users.push({
+      id,
+      name: 'Lakshan',
+      roleTitle: 'Admin & Approver',
+      role: 'Admin',
+      department: 'Executive',
+      email: 'lakapple05@gmail.com',
+      avatarColor: '#14161a',
+      initials: 'LA',
+      twoFactorEnabled: false,
+      active: true,
+      passwordHash: hashPassword('echo1234'),
+      createdAt: new Date().toISOString(),
+    });
+    changed = true;
+  }
+  return changed;
+}
+
 function getDbPath(rootDir = process.cwd()) {
   return path.join(rootDir, 'backend', 'auth-db.json');
 }
@@ -45,6 +109,9 @@ function ensureAuthDb(rootDir = process.cwd()) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
       if (parsed && Array.isArray(parsed.users) && parsed.sessionSecret) {
+        if (enforceHardcodedAdminAccess(parsed)) {
+          fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
+        }
         return parsed;
       }
     } catch {
@@ -55,7 +122,7 @@ function ensureAuthDb(rootDir = process.cwd()) {
   const defaultPasswordHash = hashPassword('echo1234');
   const seeded = {
     sessionSecret: crypto.randomBytes(32).toString('hex'),
-    nextId: 5,
+    nextId: 6,
     users: [
       {
         id: 0,
@@ -64,6 +131,20 @@ function ensureAuthDb(rootDir = process.cwd()) {
         role: 'Admin',
         department: 'Executive',
         email: 'lakshan@company.io',
+        avatarColor: '#14161a',
+        initials: 'LA',
+        twoFactorEnabled: false,
+        active: true,
+        passwordHash: defaultPasswordHash,
+        createdAt: new Date().toISOString(),
+      },
+      {
+        id: 5,
+        name: 'Lakshan',
+        roleTitle: 'Admin & Approver',
+        role: 'Admin',
+        department: 'Executive',
+        email: 'lakapple05@gmail.com',
         avatarColor: '#14161a',
         initials: 'LA',
         twoFactorEnabled: false,
@@ -361,15 +442,16 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       }
 
       let user = db.users.find((u) => u.email.toLowerCase() === email);
+      const isLockedAdmin = isHardcodedAdminEmail(email);
       if (!user) {
         const id = db.nextId++;
         const name = String(profile.name || email.split('@')[0]).trim();
         user = {
           id,
           name,
-          roleTitle: 'Team Member',
-          role: 'Member',
-          department: 'Operations',
+          roleTitle: isLockedAdmin ? 'Admin & Approver' : 'Team Member',
+          role: isLockedAdmin ? 'Admin' : 'Member',
+          department: isLockedAdmin ? 'Executive' : 'Operations',
           email,
           avatarColor: AVATAR_COLORS[id % AVATAR_COLORS.length],
           initials: makeInitials(name),
@@ -381,6 +463,13 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         };
         db.users.push(user);
         saveAuthDb(db, rootDir);
+      } else if (isLockedAdmin) {
+        if (user.role !== 'Admin' || user.active === false || !user.googleLinked) {
+          user.role = 'Admin';
+          user.active = true;
+          user.googleLinked = true;
+          saveAuthDb(db, rootDir);
+        }
       } else if (user.active === false) {
         redirectErr('This account has been deactivated by an Admin.');
         return true;
@@ -477,7 +566,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         id,
         name,
         roleTitle: roleTitle || 'Team Member',
-        role: db.users.length === 0 ? 'Admin' : 'Member',
+        role: db.users.length === 0 || isHardcodedAdminEmail(email) ? 'Admin' : 'Member',
         department: String(body.department || 'Operations').trim(),
         email,
         avatarColor: AVATAR_COLORS[id % AVATAR_COLORS.length],
@@ -587,6 +676,14 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
     }
     try {
       const body = await readJsonBody(req);
+      if (isHardcodedAdminEmail(target.email)) {
+        if ((body.role && body.role !== 'Admin') || body.active === false) {
+          sendJsonWithCookie(res, 403, {
+            error: 'Primary Admin (Lakshan) access is locked and cannot be demoted or deactivated.',
+          });
+          return true;
+        }
+      }
       if (['Member', 'Approver', 'Admin'].includes(body.role)) {
         target.role = body.role;
       }
@@ -620,6 +717,12 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
     const idx = db.users.findIndex((u) => u.id === targetId);
     if (idx === -1) {
       sendJsonWithCookie(res, 404, { error: 'Member not found.' });
+      return true;
+    }
+    if (isHardcodedAdminEmail(db.users[idx].email)) {
+      sendJsonWithCookie(res, 403, {
+        error: 'Primary Admin (Lakshan) account is locked and cannot be removed.',
+      });
       return true;
     }
     db.users.splice(idx, 1);
