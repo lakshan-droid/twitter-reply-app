@@ -1,7 +1,14 @@
 import React, { useState } from 'react';
 import { ArrowRight, Lock, Mail, User } from 'lucide-react';
 import { TeamMember } from '../types';
-import { loginWithEmail, signupMember, startGoogleLogin } from '../utils/authClient';
+import { loginWithEmail, signupMember } from '../utils/authClient';
+
+const HARDCODED_CREDENTIALS = [
+  { label: 'Admin · Lakshan', email: 'lakshan@company.io', password: 'echo1234', role: 'Admin' },
+  { label: 'Member · Arun', email: 'arun@company.io', password: 'echo1234', role: 'Member' },
+  { label: 'Member · Saroj', email: 'saroj@company.io', password: 'echo1234', role: 'Member' },
+  { label: 'Member · Varun', email: 'varun@company.io', password: 'echo1234', role: 'Member' },
+];
 
 interface AuthScreenProps {
   onLogin: (payload: { user: TeamMember; members: TeamMember[] }) => void;
@@ -100,56 +107,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
             ? 'Enter your work email and password to access your team workspace.'
             : 'Register a real team member account.'}
         </p>
-
-        <button
-          type="button"
-          className="btn"
-          disabled={loading}
-          onClick={async () => {
-            setError('');
-            try {
-              const { authUrl } = await startGoogleLogin();
-              window.location.href = authUrl;
-            } catch (err) {
-              setError(err instanceof Error ? err.message : 'Google Login failed.');
-            }
-          }}
-          style={{
-            width: '100%',
-            justifyContent: 'center',
-            padding: '10px 14px',
-            borderRadius: 12,
-            marginBottom: 14,
-            fontWeight: 650,
-            gap: 9,
-          }}
-        >
-          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
-            <path
-              fill="#4285F4"
-              d="M23.745 12.27c0-.7-.06-1.4-.19-2.07H12v4.51h6.6c-.29 1.52-1.14 2.82-2.4 3.68v3.05h3.88c2.27-2.09 3.665-5.17 3.665-9.17Z"
-            />
-            <path
-              fill="#34A853"
-              d="M12 24c3.3 0 6.08-1.09 8.11-2.96l-3.88-3.05c-1.09.73-2.48 1.16-4.23 1.16-3.25 0-6-2.19-6.98-5.14H1.01v3.14C3.03 21.17 7.19 24 12 24Z"
-            />
-            <path
-              fill="#FBBC05"
-              d="M5.02 14.01c-.25-.73-.39-1.51-.39-2.31s.14-1.58.39-2.31V6.25H1.01C.37 7.53 0 8.98 0 10.5s.37 2.97 1.01 4.25l4.01-3.14Z"
-            />
-            <path
-              fill="#EA4335"
-              d="M12 4.85c1.8 0 3.41.62 4.68 1.83l3.51-3.51C18.07 1.19 15.3 0 12 0 7.19 0 3.03 2.83 1.01 6.85l4.01 3.14C6 7.04 8.75 4.85 12 4.85Z"
-            />
-          </svg>
-          Continue with Google
-        </button>
-
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 14 }}>
-          <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-          <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>or with email</span>
-          <span style={{ flex: 1, height: 1, background: 'var(--line)' }} />
-        </div>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           {mode === 'signup' && (
@@ -266,9 +223,56 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
           >
             {mode === 'login' ? 'Need an account? Sign up' : 'Already have an account? Sign in'}
           </button>
-          <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-            Default seed: <code>lakshan@company.io</code> / <code>echo1234</code>
-          </span>
+        </div>
+
+        <div
+          style={{
+            marginTop: 14,
+            padding: '10px 12px',
+            borderRadius: 12,
+            background: 'var(--panel-2, rgba(0,0,0,0.03))',
+            border: '1px solid var(--line)',
+            fontSize: 11.5,
+          }}
+        >
+          <div style={{ fontWeight: 700, marginBottom: 6, color: 'var(--ink)' }}>
+            Team Login Credentials (click to fill)
+          </div>
+          <div style={{ display: 'grid', gap: 4 }}>
+            {HARDCODED_CREDENTIALS.map((cred) => (
+              <button
+                key={cred.email}
+                type="button"
+                onClick={() => {
+                  setMode('login');
+                  setError('');
+                  setEmail(cred.email);
+                  setPassword(cred.password);
+                }}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  width: '100%',
+                  padding: '4px 6px',
+                  borderRadius: 8,
+                  border: 'none',
+                  background: 'transparent',
+                  cursor: 'pointer',
+                  textAlign: 'left',
+                  fontSize: 11.5,
+                  color: 'var(--ink)',
+                }}
+              >
+                <span>
+                  <strong>{cred.label}</strong>
+                </span>
+                <span style={{ color: 'var(--muted)', fontFamily: 'monospace' }}>
+                  {cred.email} / {cred.password}
+                </span>
+              </button>
+            ))}
+          </div>
         </div>
       </div>
     </div>
