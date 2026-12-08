@@ -38,6 +38,8 @@ interface AtlasOverviewProps {
   autoRefreshEnabled: boolean;
   onToggleAutoRefresh: () => void;
   fetchIntervalSec?: number;
+  nextFetchAtMs?: number;
+  nowMs?: number;
   lastSyncedLabel: string;
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
@@ -59,6 +61,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   autoRefreshEnabled,
   onToggleAutoRefresh,
   fetchIntervalSec = 1800,
+  nextFetchAtMs = 0,
+  nowMs = Date.now(),
   lastSyncedLabel,
   onClaim,
   onRelease,
@@ -169,9 +173,14 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                 }}
               />
               {autoRefreshEnabled
-                ? `Live ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`
-                : 'Auto Off'}{' '}
-              · {lastSyncedLabel}
+                ? (() => {
+                    const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
+                    const mins = Math.floor(secLeft / 60);
+                    const secs = secLeft % 60;
+                    const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+                    return `Live ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · Next ${label}`;
+                  })()
+                : `Auto Off · ${lastSyncedLabel}`}
             </button>
             <button
               type="button"

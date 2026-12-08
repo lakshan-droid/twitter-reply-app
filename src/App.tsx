@@ -1167,6 +1167,59 @@ export function App() {
               );
             })()}
 
+            {(() => {
+              const secLeft = Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000));
+              const mins = Math.floor(secLeft / 60);
+              const secs = secLeft % 60;
+              const countdown = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+              const nextTimeStr = new Date(nextFetchAtMs).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              });
+              const budgetUsed = apiSpendUsd.toFixed(2);
+              const budgetCap = 100;
+              return (
+                <button
+                  type="button"
+                  className="btn"
+                  onClick={() => setActivePage('API Cost')}
+                  title={
+                    autoRefreshEnabled
+                      ? `Auto-sync every 30m · Next fetch at ${nextTimeStr} · Daily budget: $${budgetUsed} / $${budgetCap}`
+                      : `Auto-sync paused · Daily budget: $${budgetUsed} / $${budgetCap}`
+                  }
+                  style={{
+                    borderRadius: 999,
+                    padding: '6px 12px',
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 6,
+                  }}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: isFetchingLive
+                        ? '#f59e0b'
+                        : autoRefreshEnabled
+                        ? '#22c55e'
+                        : '#9ca3af',
+                      display: 'inline-block',
+                    }}
+                  />
+                  {isFetchingLive
+                    ? 'Syncing...'
+                    : autoRefreshEnabled
+                    ? `Next: ${countdown} (${nextTimeStr}) · $${budgetUsed}/$${budgetCap}`
+                    : `Auto Off · $${budgetUsed}/$${budgetCap}`}
+                </button>
+              );
+            })()}
+
             <button
               type="button"
               className="atlas-bell-btn"
@@ -1233,6 +1286,8 @@ export function App() {
             autoRefreshEnabled={autoRefreshEnabled}
             onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
             fetchIntervalSec={fetchIntervalSec}
+            nextFetchAtMs={nextFetchAtMs}
+            nowMs={nowMs}
             lastSyncedLabel={lastSyncedLabel}
             onClaim={handleClaim}
             onRelease={handleRelease}
