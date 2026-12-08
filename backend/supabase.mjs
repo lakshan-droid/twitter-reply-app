@@ -63,10 +63,16 @@ export async function sbRequest(
   if (prefer) {
     headers.Prefer = prefer;
   }
+  const serializedBody =
+    body !== undefined
+      ? typeof JSON.stringify(body).toWellFormed === 'function'
+        ? JSON.stringify(body).toWellFormed()
+        : JSON.stringify(body)
+      : undefined;
   const res = await fetch(`${url}/rest/v1/${tablePath}`, {
     method,
     headers,
-    body: body !== undefined ? JSON.stringify(body) : undefined,
+    body: serializedBody,
   });
   const text = await res.text();
   let data = null;

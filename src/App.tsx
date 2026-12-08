@@ -99,6 +99,19 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   },
 };
 
+const DUMMY_TWEET_IDS = [
+  '1892049182736451001',
+  '1892044112009812345',
+  '1892038912345678901',
+  '1892021000112233445',
+  '1892011122334455667',
+];
+
+function isRealPost(p: TweetPost): boolean {
+  const url = String(p?.tweetUrl || '');
+  return !DUMMY_TWEET_IDS.some((id) => url.includes(id));
+}
+
 export function App() {
   const [posts, setPosts] = useState<TweetPost[]>(() => {
     try {
@@ -106,7 +119,7 @@ export function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          return parsed.map((p: TweetPost) => {
+          return parsed.filter(isRealPost).map((p: TweetPost) => {
             if (p.status === 'Verifying' || (p.proofUrl && p.proofUrl.includes('/intent/tweet'))) {
               return {
                 ...p,
@@ -163,7 +176,7 @@ export function App() {
   const [sortBy, setSortBy] = useState<SortOption>('Relevance');
 
   const [selectedRowIds, setSelectedRowIds] = useState<Set<number>>(new Set());
-  const [savedIds, setSavedIds] = useState<Set<number>>(new Set([1]));
+  const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
   const [drawerPostId, setDrawerPostId] = useState<number | null>(null);
   const [drafts, setDrafts] = useState<Record<number, { text: string; account: string }>>({});
 
@@ -327,7 +340,7 @@ export function App() {
         setStorageMode(ws.storage);
         if (ws.storage === 'supabase') {
           if (ws.hydrated) {
-            if (ws.posts?.length) setPosts(ws.posts);
+            if (ws.posts?.length) setPosts(ws.posts.filter(isRealPost));
             if (ws.watchlist?.length) setWatchlist(ws.watchlist);
             if (ws.fetchLogs?.length) setFetchLogs(ws.fetchLogs);
             if (ws.auditEvents?.length) setAuditEvents(ws.auditEvents);

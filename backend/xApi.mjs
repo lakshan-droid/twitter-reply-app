@@ -291,11 +291,14 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
 
       const initials =
         authorName
+          .replace(/[^\p{L}\p{N}\s]/gu, ' ')
+          .trim()
           .split(/\s+/)
-          .map((w) => w[0])
+          .filter(Boolean)
+          .map((w) => Array.from(w)[0] || '')
           .join('')
           .slice(0, 2)
-          .toUpperCase() || 'X';
+          .toUpperCase() || Array.from(handle.replace(/^@/, ''))[0]?.toUpperCase() || 'X';
 
       return {
         id: Number(tweet.id.slice(-9)) || Date.now() + idx,

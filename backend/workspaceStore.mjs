@@ -91,14 +91,17 @@ export async function syncWorkspaceState(body, rootDir = process.cwd()) {
       });
     }
     if (postPayload.length > 0) {
-      tasks.push(
-        sbRequest('echo_posts?on_conflict=tweet_url', {
-          method: 'POST',
-          prefer: 'resolution=merge-duplicates',
-          body: postPayload,
-          rootDir,
-        })
-      );
+      for (let i = 0; i < postPayload.length; i += 25) {
+        const chunk = postPayload.slice(i, i + 25);
+        tasks.push(
+          sbRequest('echo_posts?on_conflict=tweet_url', {
+            method: 'POST',
+            prefer: 'resolution=merge-duplicates',
+            body: chunk,
+            rootDir,
+          })
+        );
+      }
     }
   }
 
