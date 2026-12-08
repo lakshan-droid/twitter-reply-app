@@ -11,7 +11,6 @@ import {
   LayoutGrid,
   MessageCircle,
   Plus,
-  RefreshCw,
   Repeat2,
   Table2,
   X,
@@ -79,7 +78,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenPost,
   onOpenAddModal,
   onFetchLivePosts,
-  isFetchingLive,
+  isFetchingLive: _isFetchingLive,
   searchTagQuery,
   onChangeSearchTagQuery,
   onNotify,
@@ -233,15 +232,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
             }}
           >
             <Download size={14} /> CSV
-          </button>
-          <button
-            type="button"
-            className="btn"
-            onClick={onFetchLivePosts}
-            disabled={isFetchingLive}
-          >
-            <RefreshCw size={14} className={isFetchingLive ? 'spin-icon' : ''} />
-            {isFetchingLive ? 'Fetching X...' : 'Fetch Live X'}
           </button>
           <button type="button" className="btn dark" onClick={onOpenAddModal}>
             <Plus size={14} /> Add Post Link

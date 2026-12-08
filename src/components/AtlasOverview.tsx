@@ -10,7 +10,6 @@ import {
   Heart,
   MessageCircle,
   Plus,
-  RefreshCw,
   Repeat2,
   Sparkles,
 } from 'lucide-react';
@@ -56,8 +55,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onOpenPost,
   onOpenCommandPalette,
   onOpenAddModal,
-  onFetchLivePosts,
-  isFetchingLive,
+  onFetchLivePosts: _onFetchLivePosts,
+  isFetchingLive: _isFetchingLive,
   autoRefreshEnabled,
   onToggleAutoRefresh,
   fetchIntervalSec = 1800,
@@ -145,16 +144,6 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               onClick={onOpenAddModal}
             >
               <Plus size={13} /> Add Tweet Link
-            </button>
-            <button
-              type="button"
-              className="btn"
-              style={{ borderRadius: 999, padding: '6px 13px', fontSize: 12 }}
-              onClick={onFetchLivePosts}
-              disabled={isFetchingLive}
-            >
-              <RefreshCw size={13} className={isFetchingLive ? 'spin-icon' : ''} />
-              {isFetchingLive ? 'Syncing X...' : 'Sync X Feed'}
             </button>
             <button
               type="button"
