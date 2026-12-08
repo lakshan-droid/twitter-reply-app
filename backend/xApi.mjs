@@ -1,6 +1,7 @@
-  import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { decryptJson, encryptJson, isSupabaseReady, sbRequest } from './supabase.mjs';
 
 export const DEFAULT_WATCHLIST_HANDLES = [
   'elonmusk',
@@ -402,7 +403,65 @@ function upsertXAccount(account, rootDir = process.cwd()) {
     accounts.push(entry);
   }
   saveXAccountsStore(accounts, rootDir);
+  void syncXAccountToSupabase(accounts[idx >= 0 ? idx : accounts.length - 1], rootDir);
   return accounts;
+}
+
+async function syncXAccountToSupabase(account, rootDir = process.cwd()) {
+  try {
+    if (!(await isSupabaseReady(rootDir))) return;
+    await sbRequest('echo_x_accounts?on_conflict=username', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: [
+        {
+          username: account.username,
+          name: account.name || account.username,
+          label: account.label || 'Company Account',
+          auth_type: account.authType || 'oauth2',
+          encrypted_tokens: encryptJson(
+            {
+              accessToken: account.accessToken || '',
+              refreshToken: account.refreshToken || '',
+              accessTokenSecret: account.accessTokenSecret || '',
+            },
+            rootDir
+          ),
+          connected_at: account.connectedAt || new Date().toISOString(),
+        },
+      ],
+      rootDir,
+    });
+  } catch {
+    // Non-fatal fallback to local/tmp store
+  }
+}
+
+export async function ensureXAccountsLoaded(rootDir = process.cwd()) {
+  const existing = loadXAccountsStore(rootDir);
+  if (existing.length > 0) return existing;
+  try {
+    if (!(await isSupabaseReady(rootDir))) return existing;
+    const rows = await sbRequest('echo_x_accounts?select=*', { rootDir });
+    if (!Array.isArray(rows) || rows.length === 0) return existing;
+    const hydrated = rows.map((r) => {
+      const tokens = decryptJson(r.encrypted_tokens, rootDir) || {};
+      return {
+        username: r.username,
+        name: r.name || r.username,
+        label: r.label || 'Company Account',
+        authType: r.auth_type || 'oauth2',
+        accessToken: tokens.accessToken || '',
+        refreshToken: tokens.refreshToken || '',
+        accessTokenSecret: tokens.accessTokenSecret || '',
+        connectedAt: r.connected_at || new Date().toISOString(),
+      };
+    });
+    saveXAccountsStore(hydrated, rootDir);
+    return hydrated;
+  } catch {
+    return existing;
+  }
 }
 
 export function removeXAccount(username, rootDir = process.cwd()) {
@@ -795,6 +854,7 @@ export async function postTweetReply({
   accountUsername = '',
   rootDir = process.cwd(),
 }) {
+  await ensureXAccountsLoaded(rootDir);
   const env = loadEnvFile(rootDir);
   const cleanText = String(text || '').trim();
   if (!cleanText) {

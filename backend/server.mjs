@@ -11,6 +11,7 @@ import {
   syncWorkspaceState,
 } from './workspaceStore.mjs';
 import {
+  ensureXAccountsLoaded,
   fetchRegionalTrends,
   fetchViralPosts,
   fetchXApiUsage,
@@ -154,6 +155,7 @@ export async function handleXApiRequest(req, res) {
   }
 
   if (url.pathname === '/api/x/health' && req.method === 'GET') {
+    await ensureXAccountsLoaded();
     sendJson(res, 200, getXApiConfigStatus());
     return true;
   }

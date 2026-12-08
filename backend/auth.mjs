@@ -77,11 +77,14 @@ function getDbPath(rootDir = process.cwd()) {
 
 function getStableSessionSecret(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  const seed = env.SESSION_SECRET || env.SUPABASE_SECRET_KEY || env.TOKEN_ENCRYPTION_KEY;
-  if (seed) {
-    return crypto.createHash('sha256').update(`xreply-session:${seed}`).digest('hex');
-  }
-  return crypto.randomBytes(32).toString('hex');
+  const seed =
+    env.SESSION_SECRET ||
+    env.SUPABASE_SECRET_KEY ||
+    env.TOKEN_ENCRYPTION_KEY ||
+    env.X_OAUTH_CLIENT_SECRET ||
+    env.X_API_BEARER_TOKEN ||
+    'xreply-vercel-session-fallback';
+  return crypto.createHash('sha256').update(`xreply-session:${seed}`).digest('hex');
 }
 
 export function hashPassword(password) {
@@ -118,7 +121,15 @@ function ensureAuthDb(rootDir = process.cwd()) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
       if (parsed && Array.isArray(parsed.users) && parsed.sessionSecret) {
-        if (enforceHardcodedAdminAccess(parsed)) {
+        let dirty = enforceHardcodedAdminAccess(parsed);
+        if (isServerlessRuntime()) {
+          const stable = getStableSessionSecret(rootDir);
+          if (parsed.sessionSecret !== stable) {
+            parsed.sessionSecret = stable;
+            dirty = true;
+          }
+        }
+        if (dirty) {
           fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
         }
         return parsed;
