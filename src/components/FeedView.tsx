@@ -3,6 +3,8 @@ import {
   ArrowUpRight,
   Bookmark,
   ChevronDown,
+  Copy,
+  Download,
   ExternalLink,
   Eye,
   Heart,
@@ -18,11 +20,11 @@ import {
   SortOption,
   StatusFilter,
   TeamMember,
-  TopicCategory,
   TweetPost,
   ViewMode,
 } from '../types';
 import { formatCompactNumber } from '../utils/replyHelpers';
+import { buildShareableText, downloadPostsCsv } from '../utils/exportLinks';
 
 interface FeedViewProps {
   posts: TweetPost[];
@@ -34,8 +36,8 @@ interface FeedViewProps {
   onChangeViewMode: (m: ViewMode) => void;
   statusFilter: StatusFilter;
   onChangeStatusFilter: (s: StatusFilter) => void;
-  selectedTopic: TopicCategory | 'All';
-  onChangeTopic: (t: TopicCategory | 'All') => void;
+  selectedTopic: string;
+  onChangeTopic: (t: string) => void;
   sortBy: SortOption;
   onChangeSort: (s: SortOption) => void;
   selectedRowIds: Set<number>;
@@ -50,6 +52,7 @@ interface FeedViewProps {
   isFetchingLive: boolean;
   searchTagQuery: string;
   onChangeSearchTagQuery: (q: string) => void;
+  onNotify?: (msg: string) => void;
   savedIds: Set<number>;
 }
 
@@ -79,6 +82,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   isFetchingLive,
   searchTagQuery,
   onChangeSearchTagQuery,
+  onNotify,
   savedIds,
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
@@ -135,14 +139,30 @@ export const FeedView: React.FC<FeedViewProps> = ({
             aria-label="Filter by topic category"
             className="btn"
             value={selectedTopic}
-            onChange={(e) => onChangeTopic(e.target.value as TopicCategory | 'All')}
+            onChange={(e) => onChangeTopic(e.target.value)}
           >
-            <option value="All">All Categories</option>
-            <option value="Vibe coding">Vibe coding</option>
-            <option value="AI & data">AI &amp; data</option>
-            <option value="Multimodal AI">Multimodal AI</option>
-            <option value="Uncensored AI">Uncensored AI</option>
-            <option value="Web3">Web3</option>
+            <option value="All">All Topics + Watchlist</option>
+            <option value="Watchlist">Watchlist (High Priority)</option>
+            <option value="Agents / computer use">Agents / computer use</option>
+            <option value="Coding agents / vibe coding">Coding agents / vibe coding</option>
+            <option value="Model launch / new model">Model launch / new model</option>
+            <option value="Open source / open weights">Open source / open weights</option>
+            <option value="Benchmarks / evals">Benchmarks / evals</option>
+            <option value="AI & jobs / society">AI &amp; jobs / society</option>
+            <option value="AI for science / research">AI for science / research</option>
+            <option value="AI safety / security">AI safety / security</option>
+            <option value="Consumer apps / features">Consumer apps / features</option>
+            <option value="Image / video generation">Image / video generation</option>
+            <option value="Business / IPO / funding">Business / IPO / funding</option>
+            <option value="Prompting / tips / tutorials">Prompting / tips / tutorials</option>
+            <option value="Crypto x AI">Crypto x AI</option>
+            <option value="AI agents + payments (x402)">AI agents + payments (x402)</option>
+            <option value="Decentralized training / open models">Decentralized training / open models</option>
+            <option value="Verifiable / private AI (TEE, ZK)">Verifiable / private AI (TEE, ZK)</option>
+            <option value="AI x crypto market / trading">AI x crypto market / trading</option>
+            <option value="Exchanges / big crypto co. AI moves">Exchanges / big crypto co. AI moves</option>
+            <option value="Agent tokens / launchpads">Agent tokens / launchpads</option>
+            <option value="Bittensor / subnets">Bittensor / subnets</option>
           </select>
 
           <select
@@ -177,13 +197,43 @@ export const FeedView: React.FC<FeedViewProps> = ({
             aria-label="Viral AI search tag"
             className="btn"
             style={{ width: 155, textAlign: 'left', fontWeight: 500, cursor: 'text' }}
-            placeholder="Tag: uncensored ai"
+            placeholder="Custom tag (optional)"
             value={searchTagQuery}
             onChange={(e) => onChangeSearchTagQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter') onFetchLivePosts();
             }}
           />
+          <button
+            type="button"
+            className="btn"
+            title="Copy displayed X links + reply ideas for manual sharing"
+            onClick={() => {
+              const target = selectedRowIds.size > 0
+                ? filteredPosts.filter((p) => selectedRowIds.has(p.id))
+                : filteredPosts;
+              if (target.length === 0) return;
+              navigator.clipboard?.writeText(buildShareableText(target)).catch(() => {});
+              onNotify?.(`Copied ${target.length} X links & reply ideas to clipboard`);
+            }}
+          >
+            <Copy size={14} /> Copy Links
+          </button>
+          <button
+            type="button"
+            className="btn"
+            title="Download displayed posts as CSV for Sheets/Excel"
+            onClick={() => {
+              const target = selectedRowIds.size > 0
+                ? filteredPosts.filter((p) => selectedRowIds.has(p.id))
+                : filteredPosts;
+              if (target.length === 0) return;
+              downloadPostsCsv(target);
+              onNotify?.(`Exported ${target.length} X posts to CSV`);
+            }}
+          >
+            <Download size={14} /> CSV
+          </button>
           <button
             type="button"
             className="btn"
@@ -344,6 +394,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       </td>
                       <td>
                         <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
+                          {post.viralStatus && post.viralStatus !== 'Normal' && (
+                            <span
+                              className={`status-pill ${post.viralStatus === 'Viral' ? 'new' : 'pending'}`}
+                              style={{ fontSize: 10, padding: '2px 7px', fontWeight: 800 }}
+                            >
+                              {post.viralStatus.toUpperCase()}
+                            </span>
+                          )}
+                          {post.subtopic && (
+                            <span className="cat-pill" style={{ background: 'rgba(255, 90, 38, 0.12)', color: 'var(--coral)' }}>
+                              {post.subtopic}
+                            </span>
+                          )}
                           {post.categories.map((cat) => (
                             <span key={cat} className="cat-pill">
                               {cat}

@@ -4,25 +4,48 @@ import path from 'node:path';
 
 export const DEFAULT_WATCHLIST_HANDLES = [
   'elonmusk',
+  'karpathy',
+  'sama',
+  'DarioAmodei',
+  'fchollet',
+  'OfficialLoganK',
+  'demishassabis',
+  'sundarpichai',
+  'thsottiaux',
+  'levelsio',
   'VeniceAI',
   'cz_binance',
   'genspark_ai',
   'VitalikButerin',
-  'karpathy',
-  'sama',
-  'demishassabis',
-  'levelsio',
-  'rauchg',
-  'ehartford',
+  'NousResearch',
+  'brian_armstrong',
+  'milesdeutscher',
 ];
 
+const EXCLUDED_TOPIC_REGEX =
+  /\b(agi|superintelligence|humanoid|optimus|self-driving|datacenter|data center|h100|b200|tpu|clinical trial|biotech|medicine)\b/i;
+
 const TOPIC_QUERIES = {
-  All: '("uncensored ai" OR "uncensored AI" OR "open weights" OR "local LLM" OR "AI agent" OR "vibe coding") -is:retweet -is:reply lang:en',
-  'Vibe coding': '("vibe coding" OR cursor OR windsurf OR "claude code" OR "ai coding") -is:retweet -is:reply lang:en',
-  'AI & data': '("uncensored ai" OR "AI agent" OR "data pipeline" OR RAG OR "LLM eval") -is:retweet -is:reply lang:en',
-  'Multimodal AI': '("multimodal AI" OR "video generation" OR "voice AI" OR "vision model" OR "image generation") -is:retweet -is:reply lang:en',
-  'Uncensored AI': '("uncensored ai" OR "uncensored AI" OR "open weights" OR "local LLM" OR llama OR deepseek OR qwen) -is:retweet -is:reply lang:en',
-  Web3: '(Web3 OR Solana OR Ethereum OR DeFi OR "onchain AI") -is:retweet -is:reply lang:en',
+  All: '(("claude code" OR codex OR "vibe coding" OR "ai agent" OR OpenClaw OR MCP OR LMArena OR "ARC-AGI" OR "SWE-bench") OR (x402 OR "Nous Research" OR "uncensored ai" OR "open weights")) -is:retweet -is:reply lang:en',
+  'Benchmarks / evals': '(LMArena OR "ARC-AGI" OR "SWE-bench" OR GPQA OR HLE OR benchmark OR evals OR SOTA) -is:retweet -is:reply lang:en',
+  'AI & jobs / society': '("AI jobs" OR "white-collar" OR "future of software" OR "AI education" OR "AI policy") -is:retweet -is:reply lang:en',
+  'AI for science / research': '("AI research" OR "math proof" OR interpretability OR arxiv OR "research paper" AI) -is:retweet -is:reply lang:en',
+  'AI safety / security': '("AI safety" OR "AI security" OR alignment OR sandboxing OR vulnerability OR "prompt injection") -is:retweet -is:reply lang:en',
+  'Agents / computer use': '(OpenClaw OR Hermes OR MCP OR "computer use" OR "AI agent" OR "agent memory" OR "coding agent") -is:retweet -is:reply lang:en',
+  'Coding agents / vibe coding': '(Codex OR "Claude Code" OR Cursor OR Copilot OR "vibe coding") -is:retweet -is:reply lang:en',
+  'Consumer apps / features': '(ChatGPT OR Gemini OR Claude OR "voice AI" OR "AI memory") -is:retweet -is:reply lang:en',
+  'Image / video generation': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "AI image") -is:retweet -is:reply lang:en',
+  'Model launch / new model': '(Opus OR Sonnet OR Fable OR Gemini OR Kimi OR MiniMax OR Qwen OR DeepSeek OR Grok OR "GPT-5") -is:retweet -is:reply lang:en',
+  'Open source / open weights': '("open weights" OR "open source AI" OR Qwen OR DeepSeek OR Llama OR Gemma OR "uncensored ai") -is:retweet -is:reply lang:en',
+  'Business / IPO / funding': '("AI valuation" OR "AI revenue" OR "AI funding" OR "AI IPO" OR "enterprise AI") -is:retweet -is:reply lang:en',
+  'Prompting / tips / tutorials': '("Claude tips" OR "Codex tips" OR "prompting" OR "AI workflow" OR "skills setup") -is:retweet -is:reply lang:en',
+  'Crypto x AI': '(x402 OR "ERC-8004" OR "Nous Research" OR Hermes OR "agent wallet" OR Aethir OR Bittensor OR TAO OR Virtuals OR aixbt OR ai16z OR "verifiable AI") -is:retweet -is:reply lang:en',
+  // Legacy aliases kept compatible
+  'Vibe coding': '(Codex OR "Claude Code" OR Cursor OR Copilot OR "vibe coding") -is:retweet -is:reply lang:en',
+  'AI & data': '("AI agent" OR MCP OR benchmark OR evals OR "AI research") -is:retweet -is:reply lang:en',
+  'Multimodal AI': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "voice AI") -is:retweet -is:reply lang:en',
+  'Uncensored AI': '("uncensored ai" OR "open weights" OR "local LLM" OR Qwen OR DeepSeek OR Llama OR VeniceAI) -is:retweet -is:reply lang:en',
+  Web3: '(x402 OR "ERC-8004" OR "Nous Research" OR Aethir OR Bittensor OR Virtuals OR aixbt OR Solana OR Base) -is:retweet -is:reply lang:en',
 };
 
 const AVATAR_TONES = ['coral', 'slate', 'emerald', 'indigo'];
@@ -68,26 +91,44 @@ function formatTimestampLabel(date) {
   });
 }
 
+function classifySubtopic(text) {
+  const lower = text.toLowerCase();
+  if (/(lmarena|arc-agi|swe-bench|gpqa|hle|benchmark|sota|eval)/.test(lower)) return 'Benchmarks / evals';
+  if (/(codex|claude code|cursor|copilot|vibe cod)/.test(lower)) return 'Coding agents / vibe coding';
+  if (/(openclaw|hermes|mcp|computer use|agent memory|agent framework)/.test(lower)) return 'Agents / computer use';
+  if (/(x402|erc-8004|agent wallet|usdc|nous research|bittensor|tao|virtuals|aixbt|ai16z|aethir)/.test(lower)) return 'Crypto x AI';
+  if (/(veo|sora|gemini omni|nano banana|midjourney|video gen|image gen)/.test(lower)) return 'Image / video generation';
+  if (/(open weight|open-source|deepseek|qwen|kimi|minimax|llama|gemma|uncensored)/.test(lower)) return 'Open source / open weights';
+  if (/(gpt-5|opus|sonnet|fable|grok|new model|model launch)/.test(lower)) return 'Model launch / new model';
+  if (/(safety|alignment|sandboxing|vulnerability|prompt injection|cryptography)/.test(lower)) return 'AI safety / security';
+  if (/(valuation|revenue|funding|ipo|enterprise)/.test(lower)) return 'Business / IPO / funding';
+  if (/(jobs|white-collar|education|policy|government)/.test(lower)) return 'AI & jobs / society';
+  if (/(arxiv|paper|math proof|interpretability|research)/.test(lower)) return 'AI for science / research';
+  if (/(prompt|how-to|tutorial|workflow|skills setup)/.test(lower)) return 'Prompting / tips / tutorials';
+  if (/(chatgpt|gemini|claude|voice|memory)/.test(lower)) return 'Consumer apps / features';
+  return 'AI & data';
+}
+
 function classifyCategories(text, fallbackTopic) {
   const lower = text.toLowerCase();
   const matched = [];
   if (/(uncensored|open weight|local llm|ollama|llama|deepseek|qwen|venice)/.test(lower)) {
     matched.push('Uncensored AI');
   }
-  if (/(vibe cod|cursor|windsurf|claude code|copilot|coding agent)/.test(lower)) {
+  if (/(vibe cod|cursor|windsurf|claude code|codex|copilot|coding agent)/.test(lower)) {
     matched.push('Vibe coding');
   }
-  if (/(multimodal|video|audio|voice|vision|image gen|sora|veo)/.test(lower)) {
+  if (/(multimodal|video|audio|voice|vision|image gen|sora|veo|midjourney)/.test(lower)) {
     matched.push('Multimodal AI');
   }
-  if (/(web3|crypto|solana|ethereum|defi|onchain|token|blockchain|bnb|binance)/.test(lower)) {
+  if (/(x402|erc-8004|nous research|aethir|bittensor|virtuals|aixbt|ai16z|web3|crypto|solana|ethereum|base|defi|onchain|bnb|binance)/.test(lower)) {
     matched.push('Web3');
   }
-  if (/(ai|llm|agent|data|rag|eval|model|openai|anthropic|gemini|genspark|grok)/.test(lower)) {
+  if (/(ai|llm|agent|data|rag|eval|benchmark|model|openai|anthropic|gemini|genspark|grok)/.test(lower)) {
     matched.push('AI & data');
   }
   if (matched.length === 0) {
-    matched.push(fallbackTopic && fallbackTopic !== 'All' ? fallbackTopic : 'Uncensored AI');
+    matched.push(fallbackTopic && fallbackTopic !== 'All' ? 'AI & data' : 'AI & data');
   }
   return matched.slice(0, 2);
 }
@@ -133,16 +174,31 @@ function engagementRank(p) {
   return (p.likes || 0) + (p.reposts || 0) * 2 + (p.replies || 0) * 1.5;
 }
 
-async function runXSearch({ bearerToken, searchQuery, maxResults, sortOrder = 'relevancy' }) {
-  const clampedMax = Math.max(10, Math.min(50, Number(maxResults) || 15));
-  const params = new URLSearchParams({
+async function runXSearch({
+  bearerToken,
+  searchQuery,
+  maxResults,
+  sortOrder = 'relevancy',
+  hoursBack = 24,
+  sinceId = '',
+}) {
+  const clampedMax = Math.max(10, Math.min(100, Number(maxResults) || 50));
+  const paramsObj = {
     query: searchQuery,
     sort_order: sortOrder,
     max_results: String(clampedMax),
     'tweet.fields': 'public_metrics,created_at,author_id',
     expansions: 'author_id',
     'user.fields': 'name,username,public_metrics,verified',
-  });
+  };
+  if (sinceId && /^\d+$/.test(String(sinceId))) {
+    paramsObj.since_id = String(sinceId);
+  } else {
+    paramsObj.start_time = new Date(
+      Date.now() - Math.max(1, hoursBack) * 60 * 60 * 1000
+    ).toISOString();
+  }
+  const params = new URLSearchParams(paramsObj);
 
   const apiUrl = `https://api.x.com/2/tweets/search/recent?${params.toString()}`;
   const response = await fetch(apiUrl, {
@@ -162,6 +218,7 @@ async function runXSearch({ bearerToken, searchQuery, maxResults, sortOrder = 'r
   return {
     tweets: Array.isArray(payload.data) ? payload.data : [],
     users: Array.isArray(payload.includes?.users) ? payload.includes.users : [],
+    newestId: payload.meta?.newest_id || null,
   };
 }
 
@@ -179,6 +236,9 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
       if (existingSet.has(tweetUrl.toLowerCase())) {
         return null;
       }
+      if (source === 'Keyword Search' && EXCLUDED_TOPIC_REGEX.test(tweet.text || '')) {
+        return null;
+      }
       existingSet.add(tweetUrl.toLowerCase());
 
       const metrics = tweet.public_metrics || {};
@@ -189,8 +249,25 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
 
       const createdAt = tweet.created_at ? new Date(tweet.created_at) : new Date(now);
       const ageMin = Math.max(1, Math.round((now - createdAt.getTime()) / 60000));
+      if (ageMin > 24 * 60) {
+        return null;
+      }
+      if (source === 'Keyword Search' && likes < 3 && views < 300) {
+        return null;
+      }
+      const followers = user.public_metrics?.followers_count ?? 0;
       const momentum = Math.max(1, Math.round(views / ageMin));
+      const weightedEng = likes + reposts * 2 + replies * 1.5;
+      const breakoutRatio = followers > 0 ? weightedEng / followers : 0;
+      const viralStatus =
+        likes >= 50 || reposts >= 15 || views >= 25000
+          ? 'Viral'
+          : ageMin <= 240 && (momentum >= 40 || (breakoutRatio >= 0.01 && likes >= 5))
+          ? 'Rising'
+          : 'Normal';
+
       const categories = classifyCategories(tweet.text || '', topic);
+      const subtopic = classifySubtopic(tweet.text || '');
 
       const initials =
         authorName
@@ -208,6 +285,8 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
         initials,
         avatarTone: priority === 'High' ? 'coral' : AVATAR_TONES[idx % AVATAR_TONES.length],
         categories,
+        subtopic,
+        viralStatus,
         source,
         priority,
         text: tweet.text || '',
@@ -235,21 +314,112 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
     .filter(Boolean);
 }
 
+function getXAccountsPath(rootDir = process.cwd()) {
+  return path.join(rootDir, 'backend', 'x-accounts.json');
+}
+
+export function loadXAccountsStore(rootDir = process.cwd()) {
+  const storePath = getXAccountsPath(rootDir);
+  let accounts = [];
+  if (fs.existsSync(storePath)) {
+    try {
+      const parsed = JSON.parse(fs.readFileSync(storePath, 'utf8'));
+      if (Array.isArray(parsed?.accounts)) {
+        accounts = parsed.accounts;
+      }
+    } catch {
+      accounts = [];
+    }
+  }
+
+  // Auto-migrate existing .env token into multi-account store if store is empty
+  if (accounts.length === 0) {
+    const env = loadEnvFile(rootDir);
+    if (env.X_OAUTH2_ACCESS_TOKEN && env.X_CONNECTED_USERNAME) {
+      accounts.push({
+        username: env.X_CONNECTED_USERNAME.replace(/^@/, ''),
+        name: env.X_CONNECTED_USERNAME.replace(/^@/, ''),
+        label: 'Main Company',
+        authType: 'oauth2',
+        accessToken: env.X_OAUTH2_ACCESS_TOKEN,
+        refreshToken: env.X_OAUTH2_REFRESH_TOKEN || '',
+        connectedAt: new Date().toISOString(),
+      });
+      saveXAccountsStore(accounts, rootDir);
+    } else if (
+      env.X_API_ACCESS_TOKEN &&
+      env.X_API_ACCESS_TOKEN_SECRET &&
+      env.X_CONNECTED_USERNAME
+    ) {
+      accounts.push({
+        username: env.X_CONNECTED_USERNAME.replace(/^@/, ''),
+        name: env.X_CONNECTED_USERNAME.replace(/^@/, ''),
+        label: 'Main Company',
+        authType: 'oauth1',
+        accessToken: env.X_API_ACCESS_TOKEN,
+        accessTokenSecret: env.X_API_ACCESS_TOKEN_SECRET,
+        connectedAt: new Date().toISOString(),
+      });
+      saveXAccountsStore(accounts, rootDir);
+    }
+  }
+
+  return accounts;
+}
+
+function saveXAccountsStore(accounts, rootDir = process.cwd()) {
+  const storePath = getXAccountsPath(rootDir);
+  fs.mkdirSync(path.dirname(storePath), { recursive: true });
+  fs.writeFileSync(storePath, JSON.stringify({ accounts }, null, 2), 'utf8');
+}
+
+function upsertXAccount(account, rootDir = process.cwd()) {
+  const accounts = loadXAccountsStore(rootDir);
+  const cleanUser = String(account.username || '').replace(/^@/, '').trim();
+  const idx = accounts.findIndex(
+    (a) => a.username.toLowerCase() === cleanUser.toLowerCase()
+  );
+  const entry = {
+    ...account,
+    username: cleanUser,
+    label: account.label || (accounts.length === 0 ? 'Main Company' : 'Sub-Product'),
+    connectedAt: new Date().toISOString(),
+  };
+  if (idx >= 0) {
+    accounts[idx] = { ...accounts[idx], ...entry };
+  } else {
+    accounts.push(entry);
+  }
+  saveXAccountsStore(accounts, rootDir);
+  return accounts;
+}
+
+export function removeXAccount(username, rootDir = process.cwd()) {
+  const cleanUser = String(username || '').replace(/^@/, '').trim().toLowerCase();
+  const accounts = loadXAccountsStore(rootDir).filter(
+    (a) => a.username.toLowerCase() !== cleanUser
+  );
+  saveXAccountsStore(accounts, rootDir);
+  return getXApiConfigStatus(rootDir);
+}
+
 export function getXApiConfigStatus(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  const hasOAuth2User = Boolean(env.X_OAUTH2_ACCESS_TOKEN);
-  const hasOAuth1User = Boolean(
-    env.X_API_CONSUMER_KEY &&
-      env.X_API_CONSUMER_SECRET &&
-      env.X_API_ACCESS_TOKEN &&
-      env.X_API_ACCESS_TOKEN_SECRET
-  );
+  const accounts = loadXAccountsStore(rootDir);
+  const safeAccounts = accounts.map((a) => ({
+    username: a.username,
+    name: a.name || a.username,
+    label: a.label || 'Company Account',
+    authType: a.authType,
+    connectedAt: a.connectedAt,
+  }));
   return {
     configured: Boolean(env.X_API_BEARER_TOKEN),
     hasConsumerKey: Boolean(env.X_API_CONSUMER_KEY),
     hasOAuth2Client: Boolean(env.X_OAUTH_CLIENT_ID && env.X_OAUTH_CLIENT_SECRET),
-    canPost: hasOAuth2User || hasOAuth1User,
-    connectedUsername: env.X_CONNECTED_USERNAME || null,
+    canPost: safeAccounts.length > 0,
+    connectedUsername: safeAccounts[0]?.username || env.X_CONNECTED_USERNAME || null,
+    connectedAccounts: safeAccounts,
   };
 }
 
@@ -338,6 +508,18 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
   });
   const meData = await meRes.json().catch(() => ({}));
   const username = meData?.data?.username || 'x_user';
+  const displayName = meData?.data?.name || username;
+
+  upsertXAccount(
+    {
+      username,
+      name: displayName,
+      authType: 'oauth2',
+      accessToken: tokenData.access_token,
+      refreshToken: tokenData.refresh_token || '',
+    },
+    rootDir
+  );
 
   upsertEnvVars(
     {
@@ -351,11 +533,11 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
   return { connected: true, username };
 }
 
-async function refreshOAuth2Token(rootDir = process.cwd()) {
+async function refreshOAuth2Token(targetAccount = null, rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
   const clientId = env.X_OAUTH_CLIENT_ID;
   const clientSecret = env.X_OAUTH_CLIENT_SECRET;
-  const refreshToken = env.X_OAUTH2_REFRESH_TOKEN;
+  const refreshToken = targetAccount?.refreshToken || env.X_OAUTH2_REFRESH_TOKEN;
   if (!clientId || !clientSecret || !refreshToken) return null;
 
   const basicAuth = Buffer.from(`${clientId}:${clientSecret}`).toString('base64');
@@ -373,6 +555,16 @@ async function refreshOAuth2Token(rootDir = process.cwd()) {
   const data = await res.json().catch(() => ({}));
   if (!res.ok || !data.access_token) return null;
 
+  if (targetAccount?.username) {
+    upsertXAccount(
+      {
+        ...targetAccount,
+        accessToken: data.access_token,
+        ...(data.refresh_token ? { refreshToken: data.refresh_token } : {}),
+      },
+      rootDir
+    );
+  }
   upsertEnvVars(
     {
       X_OAUTH2_ACCESS_TOKEN: data.access_token,
@@ -503,6 +695,17 @@ export async function verifyAndSaveXUserTokens({
   }
 
   const username = payload.data.username;
+  const displayName = payload.data.name || username;
+  upsertXAccount(
+    {
+      username,
+      name: displayName,
+      authType: 'oauth1',
+      accessToken: accessToken.trim(),
+      accessTokenSecret: accessTokenSecret.trim(),
+    },
+    rootDir
+  );
   upsertEnvVars(
     {
       X_API_ACCESS_TOKEN: accessToken.trim(),
@@ -515,7 +718,7 @@ export async function verifyAndSaveXUserTokens({
   return {
     connected: true,
     username,
-    name: payload.data.name || username,
+    name: displayName,
     id: payload.data.id,
   };
 }
@@ -535,6 +738,7 @@ export async function postTweetReply({
   text,
   inReplyToTweetId,
   mode = 'reply',
+  accountUsername = '',
   rootDir = process.cwd(),
 }) {
   const env = loadEnvFile(rootDir);
@@ -545,25 +749,30 @@ export async function postTweetReply({
     throw err;
   }
 
+  const accounts = loadXAccountsStore(rootDir);
+  const requestedHandle = String(accountUsername || '').replace(/^@/, '').trim().toLowerCase();
+  const targetAccount = requestedHandle
+    ? accounts.find((a) => a.username.toLowerCase() === requestedHandle) || accounts[0]
+    : accounts[0];
+
   const tweetsUrl = 'https://api.x.com/2/tweets';
   const bodyPayload = { text: cleanText };
   if (mode !== 'standalone' && inReplyToTweetId && /^\d+$/.test(String(inReplyToTweetId))) {
     bodyPayload.reply = { in_reply_to_tweet_id: String(inReplyToTweetId) };
   }
 
-  // Prefer OAuth 2.0 User Context if connected, else fall back to OAuth 1.0a
   let res;
-  if (env.X_OAUTH2_ACCESS_TOKEN) {
+  if (targetAccount?.authType === 'oauth2' && targetAccount.accessToken) {
     res = await fetch(tweetsUrl, {
       method: 'POST',
       headers: {
-        Authorization: `Bearer ${env.X_OAUTH2_ACCESS_TOKEN}`,
+        Authorization: `Bearer ${targetAccount.accessToken}`,
         'Content-Type': 'application/json',
       },
       body: JSON.stringify(bodyPayload),
     });
     if (res.status === 401) {
-      const refreshed = await refreshOAuth2Token(rootDir);
+      const refreshed = await refreshOAuth2Token(targetAccount, rootDir);
       if (refreshed) {
         res = await fetch(tweetsUrl, {
           method: 'POST',
@@ -576,18 +785,19 @@ export async function postTweetReply({
       }
     }
   } else if (
+    targetAccount?.authType === 'oauth1' &&
     env.X_API_CONSUMER_KEY &&
     env.X_API_CONSUMER_SECRET &&
-    env.X_API_ACCESS_TOKEN &&
-    env.X_API_ACCESS_TOKEN_SECRET
+    targetAccount.accessToken &&
+    targetAccount.accessTokenSecret
   ) {
     const authHeader = buildOAuth1Header({
       method: 'POST',
       url: tweetsUrl,
       consumerKey: env.X_API_CONSUMER_KEY,
       consumerSecret: env.X_API_CONSUMER_SECRET,
-      accessToken: env.X_API_ACCESS_TOKEN,
-      accessTokenSecret: env.X_API_ACCESS_TOKEN_SECRET,
+      accessToken: targetAccount.accessToken,
+      accessTokenSecret: targetAccount.accessTokenSecret,
     });
     res = await fetch(tweetsUrl, {
       method: 'POST',
@@ -599,7 +809,7 @@ export async function postTweetReply({
     });
   } else {
     const err = new Error(
-      'X account is not connected for posting yet. Click "Authorize with X" in Accounts & Team.'
+      'X account is not connected for posting yet. Authorize your company/sub-product X account in Accounts & Team.'
     );
     err.status = 401;
     throw err;
@@ -622,7 +832,7 @@ export async function postTweetReply({
   }
 
   const newTweetId = payload.data.id;
-  const username = env.X_CONNECTED_USERNAME || 'i/web';
+  const username = targetAccount?.username || env.X_CONNECTED_USERNAME || 'i/web';
   return {
     tweetId: newTweetId,
     text: payload.data.text || cleanText,
@@ -785,6 +995,22 @@ export async function fetchRegionalTrends({
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
+  const budgetBefore = getBudgetStatus(rootDir);
+  if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
+    const err = new Error(
+      `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
+    );
+    err.status = 429;
+    throw err;
+  }
+  if (budgetBefore.twoDaySpendUsd >= TWO_DAY_BUDGET_USD) {
+    const err = new Error(
+      `2-day $${TWO_DAY_BUDGET_USD} budget cap reached ($${budgetBefore.twoDaySpendUsd.toFixed(2)} used). Fetching paused.`
+    );
+    err.status = 429;
+    throw err;
+  }
+
   const regionInfo = REGION_WOEIDS[region] || REGION_WOEIDS.US;
   const trendsRes = await fetch(
     `https://api.x.com/2/trends/by/woeid/${regionInfo.woeid}`,
@@ -869,6 +1095,22 @@ export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
+  const budgetBefore = getBudgetStatus(rootDir);
+  if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
+    const err = new Error(
+      `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
+    );
+    err.status = 429;
+    throw err;
+  }
+  if (budgetBefore.twoDaySpendUsd >= TWO_DAY_BUDGET_USD) {
+    const err = new Error(
+      `2-day $${TWO_DAY_BUDGET_USD} budget cap reached ($${budgetBefore.twoDaySpendUsd.toFixed(2)} used). Fetching paused.`
+    );
+    err.status = 429;
+    throw err;
+  }
+
   const clampedDays = Math.max(1, Math.min(90, Number(days) || 30));
   const res = await fetch(
     `https://api.x.com/2/usage/tweets?days=${clampedDays}&usage.fields=daily_project_usage,daily_client_app_usage`,
@@ -917,6 +1159,77 @@ export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}
   };
 }
 
+function maxTweetId(a, b) {
+  if (!a) return b || null;
+  if (!b) return a || null;
+  try {
+    return BigInt(a) >= BigInt(b) ? a : b;
+  } catch {
+    return a > b ? a : b;
+  }
+}
+
+export const DAILY_BUDGET_USD = 100;
+export const TWO_DAY_BUDGET_USD = 200;
+const READ_COST_USD = 0.005;
+
+function getDailySpendPath(rootDir = process.cwd()) {
+  return path.join(rootDir, 'backend', 'daily-spend.json');
+}
+
+export function getBudgetStatus(rootDir = process.cwd()) {
+  const spendPath = getDailySpendPath(rootDir);
+  let byDate = {};
+  if (fs.existsSync(spendPath)) {
+    try {
+      byDate = JSON.parse(fs.readFileSync(spendPath, 'utf8')) || {};
+    } catch {
+      byDate = {};
+    }
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const yesterdayKey = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
+  const todaySpendUsd = Number((byDate[todayKey]?.spendUsd || 0).toFixed(3));
+  const yesterdaySpendUsd = Number((byDate[yesterdayKey]?.spendUsd || 0).toFixed(3));
+  const twoDaySpendUsd = Number((todaySpendUsd + yesterdaySpendUsd).toFixed(3));
+
+  return {
+    todayKey,
+    todaySpendUsd,
+    todayReads: byDate[todayKey]?.reads || 0,
+    yesterdaySpendUsd,
+    twoDaySpendUsd,
+    dailyLimitUsd: DAILY_BUDGET_USD,
+    twoDayLimitUsd: TWO_DAY_BUDGET_USD,
+    remainingTodayUsd: Math.max(0, Number((DAILY_BUDGET_USD - todaySpendUsd).toFixed(3))),
+    remainingTwoDayUsd: Math.max(0, Number((TWO_DAY_BUDGET_USD - twoDaySpendUsd).toFixed(3))),
+  };
+}
+
+function recordDailySpend(reads, rootDir = process.cwd()) {
+  const spendPath = getDailySpendPath(rootDir);
+  let byDate = {};
+  if (fs.existsSync(spendPath)) {
+    try {
+      byDate = JSON.parse(fs.readFileSync(spendPath, 'utf8')) || {};
+    } catch {
+      byDate = {};
+    }
+  }
+  const todayKey = new Date().toISOString().slice(0, 10);
+  const prev = byDate[todayKey] || { reads: 0, spendUsd: 0 };
+  const nextReads = prev.reads + reads;
+  const nextSpend = Number((nextReads * READ_COST_USD).toFixed(3));
+  byDate[todayKey] = { reads: nextReads, spendUsd: nextSpend };
+
+  // Keep only last 14 days
+  const keys = Object.keys(byDate).sort().slice(-14);
+  const trimmed = Object.fromEntries(keys.map((k) => [k, byDate[k]]));
+  fs.mkdirSync(path.dirname(spendPath), { recursive: true });
+  fs.writeFileSync(spendPath, JSON.stringify(trimmed, null, 2), 'utf8');
+  return getBudgetStatus(rootDir);
+}
+
 export async function fetchViralPosts({
   topic = 'All',
   query = '',
@@ -924,6 +1237,8 @@ export async function fetchViralPosts({
   existingUrls = [],
   watchlistHandles = DEFAULT_WATCHLIST_HANDLES,
   includeWatchlist = true,
+  watchlistSinceId = '',
+  keywordSinceId = '',
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
@@ -932,67 +1247,122 @@ export async function fetchViralPosts({
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
-  const now = Date.now();
+  const budgetBefore = getBudgetStatus(rootDir);
+  if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
+    const err = new Error(
+      `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
+    );
+    err.status = 429;
+    throw err;
+  }
+  if (budgetBefore.twoDaySpendUsd >= TWO_DAY_BUDGET_USD) {
+    const err = new Error(
+      `2-day $${TWO_DAY_BUDGET_USD} budget cap reached ($${budgetBefore.twoDaySpendUsd.toFixed(2)} used). Fetching paused.`
+    );
+    err.status = 429;
+    throw err;
+  }
+
+  const startedAt = Date.now();
+  const now = startedAt;
   const existingSet = new Set(existingUrls.map((u) => u.toLowerCase()));
   let totalReadCount = 0;
   const allPosts = [];
   const queriesUsed = [];
+  let nextWatchlistSinceId = watchlistSinceId || null;
+  let nextKeywordSinceId = keywordSinceId || null;
 
-  // 1. High-Priority Watchlist Influencers (Elon, VeniceAI, cz_binance, genspark_ai, VitalikButerin, etc.)
+  // 1. High-Priority Watchlist Influencers (chunked under 512-char X query limit)
   const cleanHandles = (watchlistHandles || [])
     .map((h) => h.replace(/^@/, '').trim())
     .filter(Boolean)
-    .slice(0, 12);
+    .slice(0, 20);
 
   if (includeWatchlist && cleanHandles.length > 0) {
-    const fromClauses = cleanHandles.map((h) => `from:${h}`).join(' OR ');
-    const watchlistQuery = `(${fromClauses}) -is:retweet -is:reply`;
-    queriesUsed.push(watchlistQuery);
+    for (let i = 0; i < cleanHandles.length; i += 10) {
+      const chunk = cleanHandles.slice(i, i + 10);
+      const fromClauses = chunk.map((h) => `from:${h}`).join(' OR ');
+      const watchlistQuery = `(${fromClauses}) -is:retweet -is:reply`;
+      queriesUsed.push(watchlistQuery);
 
-    const wlRes = await runXSearch({
-      bearerToken,
-      searchQuery: watchlistQuery,
-      maxResults: Math.min(20, Number(maxResults) || 15),
-      sortOrder: 'recency',
-    });
-    totalReadCount += wlRes.tweets.length;
-    const wlMapped = mapTweets({
-      tweets: wlRes.tweets,
-      users: wlRes.users,
-      source: 'Watchlist',
-      priority: 'High',
+      const wlRes = await runXSearch({
+        bearerToken,
+        searchQuery: watchlistQuery,
+        maxResults: Math.min(50, Math.max(25, Number(maxResults) || 30)),
+        sortOrder: 'recency',
+        sinceId: watchlistSinceId,
+      });
+      totalReadCount += wlRes.tweets.length;
+      if (wlRes.newestId) {
+        nextWatchlistSinceId = maxTweetId(nextWatchlistSinceId, wlRes.newestId);
+      }
+      const wlMapped = mapTweets({
+        tweets: wlRes.tweets,
+        users: wlRes.users,
+        source: 'Watchlist',
+        priority: 'High',
+        topic,
+        existingSet,
+        now,
+      });
+      allPosts.push(...wlMapped);
+    }
+  }
+
+  // 2. AI & Viral Keyword Search (fan out across core topic buckets when topic === 'All')
+  const trimmedQ = query.trim();
+  const hasOperators = /\b(OR|AND)\b|from:|"|\(/.test(trimmedQ);
+  const keywordQueries = trimmedQ
+    ? [
+        `${
+          hasOperators ? trimmedQ : `("${trimmedQ}" OR (${trimmedQ}))`
+        } -is:retweet -is:reply lang:en`,
+      ]
+    : topic === 'All'
+    ? [
+        TOPIC_QUERIES['Agents / computer use'],
+        TOPIC_QUERIES['Coding agents / vibe coding'],
+        TOPIC_QUERIES['Model launch / new model'],
+        TOPIC_QUERIES['Open source / open weights'],
+        TOPIC_QUERIES['Benchmarks / evals'],
+        TOPIC_QUERIES['Crypto x AI'],
+      ]
+    : [TOPIC_QUERIES[topic] || TOPIC_QUERIES.All];
+
+  const perQueryMax =
+    topic === 'All' && !trimmedQ
+      ? Math.min(50, Math.max(20, Number(maxResults) || 25))
+      : Math.min(100, Math.max(30, Number(maxResults) || 50));
+
+  const kwResponses = await Promise.all(
+    keywordQueries.map((q) => {
+      queriesUsed.push(q);
+      return runXSearch({
+        bearerToken,
+        searchQuery: q,
+        maxResults: perQueryMax,
+        sortOrder: 'relevancy',
+        sinceId: keywordSinceId,
+      });
+    })
+  );
+
+  for (const kwRes of kwResponses) {
+    totalReadCount += kwRes.tweets.length;
+    if (kwRes.newestId) {
+      nextKeywordSinceId = maxTweetId(nextKeywordSinceId, kwRes.newestId);
+    }
+    const kwMapped = mapTweets({
+      tweets: kwRes.tweets,
+      users: kwRes.users,
+      source: 'Keyword Search',
+      priority: 'Normal',
       topic,
       existingSet,
       now,
     });
-    allPosts.push(...wlMapped);
+    allPosts.push(...kwMapped);
   }
-
-  // 2. AI & Viral Keyword Search (tagged with "uncensored ai" or custom query)
-  const trimmedQ = query.trim();
-  const hasOperators = /\b(OR|AND)\b|from:|"|\(/.test(trimmedQ);
-  const searchQuery = trimmedQ
-    ? `${hasOperators ? trimmedQ : `("${trimmedQ}" OR (${trimmedQ}))`} -is:retweet -is:reply lang:en`
-    : TOPIC_QUERIES[topic] || TOPIC_QUERIES.All;
-  queriesUsed.push(searchQuery);
-
-  const kwRes = await runXSearch({
-    bearerToken,
-    searchQuery,
-    maxResults: Number(maxResults) || 15,
-    sortOrder: 'relevancy',
-  });
-  totalReadCount += kwRes.tweets.length;
-  const kwMapped = mapTweets({
-    tweets: kwRes.tweets,
-    users: kwRes.users,
-    source: 'Keyword Search',
-    priority: 'Normal',
-    topic,
-    existingSet,
-    now,
-  });
-  allPosts.push(...kwMapped);
 
   // Sort: High-Priority Watchlist first, then engagement descending
   allPosts.sort((a, b) => {
@@ -1002,6 +1372,9 @@ export async function fetchViralPosts({
     return engagementRank(b) - engagementRank(a);
   });
 
+  const durationMs = Date.now() - startedAt;
+  const budgetAfter = recordDailySpend(totalReadCount, rootDir);
+
   return {
     posts: allPosts,
     meta: {
@@ -1010,6 +1383,11 @@ export async function fetchViralPosts({
       watchlistCount: allPosts.filter((p) => p.source === 'Watchlist').length,
       keywordCount: allPosts.filter((p) => p.source === 'Keyword Search').length,
       readCostUsd: Number((totalReadCount * 0.005).toFixed(3)),
+      durationMs,
+      dailyBudget: budgetAfter,
+      mode: watchlistSinceId || keywordSinceId ? 'since_id' : '24h_window',
+      nextWatchlistSinceId,
+      nextKeywordSinceId,
       queryUsed: queriesUsed.join(' | '),
       fetchedAt: new Date(now).toISOString(),
     },

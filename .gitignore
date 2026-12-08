@@ -5,3 +5,5 @@ dist/
 .env.*
 *.local
 backend/auth-db.json
+backend/x-accounts.json
+backend/daily-spend.json

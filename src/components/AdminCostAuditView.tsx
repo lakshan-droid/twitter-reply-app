@@ -1,12 +1,13 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ExternalLink, KeyRound, PauseOctagon, Plus, RefreshCw, RotateCcw, ShieldAlert, Trash2 } from 'lucide-react';
-import { connectXTokens, startXOAuth2Flow, XApiUsageResponse, XAccountStatus } from '../utils/xApiClient';
+import { connectXTokens, disconnectXAccount, startXOAuth2Flow, XApiUsageResponse, XAccountStatus } from '../utils/xApiClient';
 import { createTeamMember, deleteTeamMember, updateTeamMember } from '../utils/authClient';
 import {
   AdminSettings,
   AuditEvent,
   CategoryThreshold,
   ConnectedAccount,
+  FetchLogEntry,
   NavPage,
   TeamMember,
   TweetPost,
@@ -29,9 +30,19 @@ interface AdminCostAuditViewProps {
   xApiUsage?: XApiUsageResponse | null;
   loadingUsage?: boolean;
   onRefreshUsage?: () => void;
+  fetchLogs?: FetchLogEntry[];
+  fetchIntervalSec?: number;
+  onChangeFetchIntervalSec?: (sec: number) => void;
+  nextFetchAtMs?: number;
+  autoRefreshEnabled?: boolean;
+  onToggleAutoRefresh?: () => void;
+  isFetchingLive?: boolean;
+  onFetchNow?: () => void;
+  nowMs?: number;
   apiReadsCount?: number;
   apiSpendUsd?: number;
   onXAccountConnected?: (username: string) => void;
+  onXAccountStatusChanged?: (status: XAccountStatus) => void;
   onNotify: (msg: string) => void;
 }
 
@@ -61,9 +72,19 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   xApiUsage,
   loadingUsage = false,
   onRefreshUsage,
+  fetchLogs = [],
+  fetchIntervalSec = 1800,
+  onChangeFetchIntervalSec,
+  nextFetchAtMs = 0,
+  autoRefreshEnabled = true,
+  onToggleAutoRefresh,
+  isFetchingLive = false,
+  onFetchNow,
+  nowMs = Date.now(),
   apiReadsCount = 0,
   apiSpendUsd = 0,
   onXAccountConnected,
+  onXAccountStatusChanged,
   onNotify,
 }) => {
   const [accessToken, setAccessToken] = useState('');
@@ -142,16 +163,60 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
             </div>
             {xAccountStatus?.canPost ? (
               <span className="status-pill replied" style={{ display: 'inline-flex', alignItems: 'center', gap: 5 }}>
-                <CheckCircle2 size={12} /> Connected as @{xAccountStatus.connectedUsername || 'your_account'}
+                <CheckCircle2 size={12} /> {xAccountStatus.connectedAccounts?.length || 1} X Account{(xAccountStatus.connectedAccounts?.length || 1) > 1 ? 's' : ''} Connected
               </span>
             ) : (
               <span className="status-pill pending">Not connected for posting yet</span>
             )}
           </div>
           <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--muted)' }}>
-            Clicking <strong>Approve &amp; Post</strong> (Admin only) posts directly to the connected company X account via{' '}
-            <code>POST /2/tweets</code>.
+            Connect your <strong>Main Company</strong> and <strong>Sub-Product</strong> X accounts below. Members can suggest which account should reply; only Admin can approve &amp; publish.
           </p>
+
+          {(xAccountStatus?.connectedAccounts?.length || 0) > 0 && (
+            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginBottom: 12 }}>
+              {xAccountStatus?.connectedAccounts?.map((acc) => (
+                <div
+                  key={acc.username}
+                  style={{
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    gap: 8,
+                    padding: '6px 12px',
+                    borderRadius: 999,
+                    background: 'var(--surface-subtle)',
+                    border: '1px solid var(--line)',
+                    fontSize: 12.5,
+                  }}
+                >
+                  <CheckCircle2 size={13} style={{ color: 'var(--green)' }} />
+                  <strong>@{acc.username}</strong>
+                  <span style={{ color: 'var(--muted)', fontSize: 11 }}>
+                    ({acc.label || 'Company'} · {acc.authType.toUpperCase()})
+                  </span>
+                  {isAdmin && (
+                    <button
+                      type="button"
+                      className="btn"
+                      style={{ padding: '2px 6px', fontSize: 11, color: 'var(--red)' }}
+                      title={`Disconnect @${acc.username}`}
+                      onClick={async () => {
+                        try {
+                          const next = await disconnectXAccount(acc.username);
+                          onXAccountStatusChanged?.(next);
+                          onNotify(`Disconnected @${acc.username}`);
+                        } catch (err) {
+                          onNotify(err instanceof Error ? err.message : 'Failed to disconnect');
+                        }
+                      }}
+                    >
+                      <Trash2 size={11} />
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
           {isAdmin ? (
             <>
               <div style={{ display: 'flex', gap: 10, alignItems: 'center', marginBottom: 12, flexWrap: 'wrap' }}>
@@ -167,7 +232,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
                     }
                   }}
                 >
-                  <ExternalLink size={14} /> {xAccountStatus?.canPost ? 'Re-authorize Company X (OAuth 2.0)' : 'Authorize Company X (OAuth 2.0)'}
+                  <ExternalLink size={14} /> {xAccountStatus?.canPost ? '+ Connect Another X Account (OAuth 2.0)' : 'Authorize Company X (OAuth 2.0)'}
                 </button>
                 <span style={{ fontSize: 12, color: 'var(--muted)' }}>
                   Admin-only: connects the official company X account
@@ -415,8 +480,83 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
         ? xApiUsage.dailyUsage[xApiUsage.dailyUsage.length - 1].reads
         : 0;
 
+    const secondsUntilNext = Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000));
+    const nextFetchLabel =
+      secondsUntilNext >= 60
+        ? `${Math.floor(secondsUntilNext / 60)}m ${secondsUntilNext % 60}s`
+        : `${secondsUntilNext}s`;
+    const totalFetchedInLogs = fetchLogs.reduce((sum, l) => sum + l.fetchedCount, 0);
+    const totalAddedInLogs = fetchLogs.reduce((sum, l) => sum + l.addedCount, 0);
+
     return (
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+        {/* Incremental Fetch Schedule & Next Fetch Countdown */}
+        <div
+          className="kpi-card"
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            flexWrap: 'wrap',
+            gap: 12,
+          }}
+        >
+          <div>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 3 }}>
+              <span
+                style={{
+                  width: 8,
+                  height: 8,
+                  borderRadius: '50%',
+                  background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
+                  display: 'inline-block',
+                }}
+              />
+              <strong style={{ fontSize: 14.5 }}>
+                {isFetchingLive
+                  ? 'Fetching new tweets from X...'
+                  : autoRefreshEnabled
+                  ? `Next Fetch in ${nextFetchLabel}`
+                  : 'Auto-Fetch Paused'}
+              </strong>
+              <span className="cat-pill" style={{ fontSize: 11 }}>
+                Incremental (since_id)
+              </span>
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+              Only fetches tweets newer than your last seen ID · {totalFetchedInLogs} read / {totalAddedInLogs} new added across {fetchLogs.length} fetches
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center', flexWrap: 'wrap' }}>
+            <label style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600 }}>
+              Interval:
+            </label>
+            <select
+              aria-label="Auto-fetch interval"
+              className="btn"
+              value={fetchIntervalSec}
+              onChange={(e) => onChangeFetchIntervalSec?.(Number(e.target.value))}
+            >
+              <option value={1800}>Every 30m</option>
+              <option value={900}>Every 15m</option>
+              <option value={300}>Every 5m</option>
+              <option value={45}>Every 45s</option>
+            </select>
+            <button type="button" className="btn" onClick={onToggleAutoRefresh}>
+              {autoRefreshEnabled ? 'Pause Auto' : 'Resume Auto'}
+            </button>
+            <button
+              type="button"
+              className="btn dark"
+              onClick={onFetchNow}
+              disabled={isFetchingLive}
+            >
+              <RefreshCw size={13} className={isFetchingLive ? 'spin-icon' : ''} />
+              {isFetchingLive ? 'Fetching...' : 'Fetch New Now'}
+            </button>
+          </div>
+        </div>
         <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
           <div className="kpi-card coral-featured">
             <div className="kpi-label"><span>Live X Project Spend</span></div>
@@ -483,6 +623,63 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
               Collection pauses automatically at 90% (${Math.round(adminSettings.monthlyBudgetUsd * 0.9)}) to prevent unexpected X API bills.
             </div>
           </div>
+        </div>
+
+        {/* Clean Fetch Log Table */}
+        <div className="feed-card-shell">
+          <div className="feed-tabs-bar" style={{ padding: '14px 18px' }}>
+            <strong style={{ fontSize: 15 }}>
+              X API Fetch Log ({fetchLogs.length})
+            </strong>
+            <span style={{ fontSize: 12, color: 'var(--muted)' }}>
+              Tweets fetched, new added, credits used ($0.005/read), and duration per fetch
+            </span>
+          </div>
+
+          {fetchLogs.length === 0 ? (
+            <div style={{ padding: '18px', fontSize: 13, color: 'var(--muted)' }}>
+              No fetches logged yet in this session. Click <strong>Fetch New Now</strong> to run an incremental fetch.
+            </div>
+          ) : (
+            <div className="table-wrapper" tabIndex={0} role="region" aria-label="X API fetch log">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Time</th>
+                    <th>Trigger</th>
+                    <th>Topic / Query</th>
+                    <th>Mode</th>
+                    <th>Fetched</th>
+                    <th>New Added</th>
+                    <th>Credits Used</th>
+                    <th>Duration</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {fetchLogs.map((log) => (
+                    <tr key={log.id}>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{log.time}</td>
+                      <td>
+                        <span className="cat-pill">{log.trigger}</span>
+                      </td>
+                      <td style={{ fontSize: 12.5, fontWeight: 600 }}>{log.topic}</td>
+                      <td>
+                        <span className={`status-pill ${log.mode === 'since_id' ? 'replied' : 'new'}`}>
+                          {log.mode === 'since_id' ? 'since_id (new only)' : log.mode}
+                        </span>
+                      </td>
+                      <td style={{ fontWeight: 700 }}>{log.fetchedCount}</td>
+                      <td style={{ color: 'var(--coral)', fontWeight: 700 }}>+{log.addedCount}</td>
+                      <td style={{ fontWeight: 600 }}>${log.creditsUsedUsd.toFixed(3)}</td>
+                      <td style={{ color: 'var(--muted)', fontSize: 12 }}>
+                        {log.durationMs > 0 ? `${log.durationMs} ms` : '—'}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
         </div>
       </div>
     );

@@ -1,13 +1,14 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ExternalLink, Send, XCircle } from 'lucide-react';
-import { AdminSettings, TeamMember, TweetPost } from '../types';
+import { AdminSettings, ConnectedAccount, TeamMember, TweetPost } from '../types';
 
 interface ApprovalQueueViewProps {
   posts: TweetPost[];
   actor: TeamMember;
   teamMembers: TeamMember[];
+  accounts: ConnectedAccount[];
   adminSettings: AdminSettings;
-  onApproveAndPost: (postId: number, editedText: string) => void;
+  onApproveAndPost: (postId: number, editedText: string, selectedAccount?: string) => void;
   onReject: (postId: number, reason: string) => void;
 }
 
@@ -15,11 +16,13 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
   posts,
   actor,
   teamMembers,
+  accounts,
   adminSettings,
   onApproveAndPost,
   onReject,
 }) => {
   const [edits, setEdits] = useState<Record<number, string>>({});
+  const [selectedAccounts, setSelectedAccounts] = useState<Record<number, string>>({});
   const [reasons, setReasons] = useState<Record<number, string>>({});
 
   const pending = posts.filter((p) => p.status === 'Pending approval');
@@ -49,8 +52,8 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
       ) : (
         pending.map((post) => {
           const author = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
-          const isSelf = post.ownerId === actor.id;
           const draftVal = edits[post.id] ?? post.draftText ?? '';
+          const accountVal = selectedAccounts[post.id] ?? post.replyAccount ?? accounts[0]?.name ?? '@company_official';
 
           return (
             <div key={post.id} className="kpi-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: 18 }}>
@@ -67,18 +70,37 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                   {post.text}
                 </p>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  Drafted by <strong>{author?.name}</strong> ({author?.roleTitle}) · Target handle: <strong>{post.replyAccount}</strong>
+                  Drafted by <strong>{author?.name}</strong> ({author?.roleTitle}) · Suggested account: <strong>{post.replyAccount}</strong>
                 </div>
               </div>
 
               <div>
-                <label style={{ display: 'block', fontSize: 12, fontWeight: 700, marginBottom: 6 }}>
-                  Proposed Reply (editable by Approver)
-                </label>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, marginBottom: 6, flexWrap: 'wrap' }}>
+                  <label style={{ fontSize: 12, fontWeight: 700 }}>
+                    Proposed Reply (editable by Admin)
+                  </label>
+                  {isApprover && (
+                    <select
+                      aria-label="Post from X account"
+                      className="btn"
+                      style={{ padding: '4px 10px', fontSize: 12 }}
+                      value={accountVal}
+                      onChange={(e) =>
+                        setSelectedAccounts((prev) => ({ ...prev, [post.id]: e.target.value }))
+                      }
+                    >
+                      {accounts.map((acc) => (
+                        <option key={acc.id} value={acc.name}>
+                          Post as {acc.name} ({acc.department})
+                        </option>
+                      ))}
+                    </select>
+                  )}
+                </div>
                 <textarea
                   className="reply-textarea"
                   maxLength={280}
-                  disabled={!isApprover || isSelf}
+                  disabled={!isApprover}
                   value={draftVal}
                   onChange={(e) => setEdits((prev) => ({ ...prev, [post.id]: e.target.value }))}
                 />
@@ -86,24 +108,24 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                   <button
                     type="button"
                     className="btn coral"
-                    disabled={!isApprover || isSelf || adminSettings.pauseAllPosting || !draftVal.trim()}
-                    onClick={() => onApproveAndPost(post.id, draftVal)}
+                    disabled={!isApprover || adminSettings.pauseAllPosting || !draftVal.trim()}
+                    onClick={() => onApproveAndPost(post.id, draftVal, accountVal)}
                   >
-                    <Send size={13} /> Approve &amp; Post
+                    <Send size={13} /> Approve &amp; Post as {accountVal}
                   </button>
 
                   <input
                     className="btn"
                     style={{ flex: 1, minWidth: 140, textAlign: 'left', fontWeight: 400 }}
                     placeholder="Rejection reason..."
-                    disabled={!isApprover || isSelf}
+                    disabled={!isApprover}
                     value={reasons[post.id] || ''}
                     onChange={(e) => setReasons((prev) => ({ ...prev, [post.id]: e.target.value }))}
                   />
                   <button
                     type="button"
                     className="btn"
-                    disabled={!isApprover || isSelf}
+                    disabled={!isApprover}
                     onClick={() => onReject(post.id, reasons[post.id] || 'Needs revision')}
                   >
                     <XCircle size={13} /> Reject

@@ -6,12 +6,18 @@ import {
   handleAuthRequest,
 } from './auth.mjs';
 import {
+  getWorkspaceState,
+  migrateLocalFilesToSupabase,
+  syncWorkspaceState,
+} from './workspaceStore.mjs';
+import {
   fetchRegionalTrends,
   fetchViralPosts,
   fetchXApiUsage,
   getXApiConfigStatus,
   handleXOAuth2Callback,
   postTweetReply,
+  removeXAccount,
   startXOAuth2,
   verifyAndSaveXUserTokens,
   verifyRepliesBatch,
@@ -64,6 +70,47 @@ export async function handleXApiRequest(req, res) {
 
   const url = new URL(req.url || '/', 'http://localhost');
 
+  if (url.pathname.startsWith('/api/workspace/') || url.pathname.startsWith('/api/migrate/')) {
+    const sessionUser = authenticateRequest(req);
+    if (!sessionUser) {
+      sendJson(res, 401, { error: 'Authentication required.' });
+      return true;
+    }
+    if (url.pathname === '/api/workspace/state' && req.method === 'GET') {
+      try {
+        const state = await getWorkspaceState();
+        sendJson(res, 200, state);
+      } catch (err) {
+        sendJson(res, 500, { error: err?.message || 'Failed to load workspace state' });
+      }
+      return true;
+    }
+    if (url.pathname === '/api/workspace/sync' && req.method === 'POST') {
+      try {
+        const body = await readJsonBody(req);
+        const result = await syncWorkspaceState(body);
+        sendJson(res, 200, result);
+      } catch (err) {
+        sendJson(res, 500, { error: err?.message || 'Failed to sync workspace state' });
+      }
+      return true;
+    }
+    if (url.pathname === '/api/migrate/local-to-supabase' && req.method === 'POST') {
+      if (sessionUser.role !== 'Admin') {
+        sendJson(res, 403, { error: 'Only Admin can run Supabase migration.' });
+        return true;
+      }
+      try {
+        const result = await migrateLocalFilesToSupabase();
+        sendJson(res, 200, result);
+      } catch (err) {
+        const status = typeof err?.status === 'number' ? err.status : 500;
+        sendJson(res, status, { error: err?.message || 'Migration failed' });
+      }
+      return true;
+    }
+  }
+
   if (url.pathname.startsWith('/api/x/')) {
     const ip = getClientIp(req);
     const limit = checkRateLimit(`xapi:${ip}`, 60, 60_000);
@@ -84,7 +131,10 @@ export async function handleXApiRequest(req, res) {
         '/api/x/connect-tokens',
         '/api/x/reply',
       ]);
-      if (adminOnlyPaths.has(url.pathname) && sessionUser.role !== 'Admin') {
+      if (
+        (adminOnlyPaths.has(url.pathname) || url.pathname.startsWith('/api/x/accounts/')) &&
+        sessionUser.role !== 'Admin'
+      ) {
         sendJson(res, 403, {
           error: 'Only Admin (Lakshan) can manage or post from the official company X account.',
         });
@@ -121,6 +171,8 @@ export async function handleXApiRequest(req, res) {
       const existingUrls = Array.isArray(body.existingUrls) ? body.existingUrls : [];
       const watchlistHandles = Array.isArray(body.watchlistHandles) ? body.watchlistHandles : undefined;
       const includeWatchlist = body.includeWatchlist !== undefined ? Boolean(body.includeWatchlist) : true;
+      const watchlistSinceId = body.watchlistSinceId || '';
+      const keywordSinceId = body.keywordSinceId || '';
 
       const result = await fetchViralPosts({
         topic,
@@ -129,6 +181,8 @@ export async function handleXApiRequest(req, res) {
         existingUrls,
         watchlistHandles,
         includeWatchlist,
+        watchlistSinceId,
+        keywordSinceId,
       });
       sendJson(res, 200, result);
     } catch (err) {
@@ -203,6 +257,7 @@ export async function handleXApiRequest(req, res) {
         text: body.text,
         inReplyToTweetId: body.inReplyToTweetId,
         mode: body.mode || 'reply',
+        accountUsername: body.accountUsername || '',
       });
       sendJson(res, 200, result);
     } catch (err) {
@@ -271,6 +326,13 @@ export async function handleXApiRequest(req, res) {
         error: err?.message || 'Failed to fetch regional trends from X API',
       });
     }
+    return true;
+  }
+
+  const accMatch = url.pathname.match(/^\/api\/x\/accounts\/([^/]+)$/);
+  if (accMatch && req.method === 'DELETE') {
+    const status = removeXAccount(decodeURIComponent(accMatch[1]));
+    sendJson(res, 200, status);
     return true;
   }
 

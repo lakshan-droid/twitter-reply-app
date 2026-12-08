@@ -83,6 +83,8 @@ export interface TweetPost {
   initials: string;
   avatarTone: 'coral' | 'slate' | 'emerald' | 'indigo';
   categories: TopicCategory[];
+  subtopic?: string;
+  viralStatus?: 'Viral' | 'Rising' | 'Normal';
   source: 'Keyword Search' | 'Watchlist';
   text: string;
   tweetUrl: string;
@@ -142,4 +144,16 @@ export interface AdminSettings {
   monthlyBudgetUsd: number;
   pauseAllPosting: boolean;
   requireApproval: boolean;
+}
+
+export interface FetchLogEntry {
+  id: string;
+  time: string;
+  trigger: 'Auto' | 'Manual' | 'Initial' | 'Regional';
+  topic: string;
+  mode: 'since_id' | '24h_window' | 'trends';
+  fetchedCount: number;
+  addedCount: number;
+  creditsUsedUsd: number;
+  durationMs: number;
 }

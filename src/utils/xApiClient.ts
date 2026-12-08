@@ -1,4 +1,4 @@
-import { RegionCode, RegionalTrend, TopicCategory, TweetPost } from '../types';
+import { RegionCode, RegionalTrend, TweetPost } from '../types';
 
 export interface FetchViralResponse {
   posts: TweetPost[];
@@ -8,9 +8,21 @@ export interface FetchViralResponse {
     watchlistCount?: number;
     keywordCount?: number;
     readCostUsd: number;
+    durationMs?: number;
+    mode?: 'since_id' | '24h_window';
+    nextWatchlistSinceId?: string | null;
+    nextKeywordSinceId?: string | null;
     queryUsed: string;
     fetchedAt: string;
   };
+}
+
+export interface ConnectedXAccountInfo {
+  username: string;
+  name: string;
+  label?: string;
+  authType: 'oauth2' | 'oauth1';
+  connectedAt?: string;
 }
 
 export interface XAccountStatus {
@@ -19,6 +31,7 @@ export interface XAccountStatus {
   hasOAuth2Client?: boolean;
   canPost: boolean;
   connectedUsername: string | null;
+  connectedAccounts?: ConnectedXAccountInfo[];
 }
 
 export interface PostReplyResponse {
@@ -29,12 +42,14 @@ export interface PostReplyResponse {
 }
 
 export async function fetchLiveViralPosts(params: {
-  topic?: TopicCategory | 'All';
+  topic?: string;
   query?: string;
   maxResults?: number;
   existingUrls?: string[];
   watchlistHandles?: string[];
   includeWatchlist?: boolean;
+  watchlistSinceId?: string;
+  keywordSinceId?: string;
 }): Promise<FetchViralResponse> {
   const res = await fetch('/api/x/viral', {
     method: 'POST',
@@ -99,6 +114,7 @@ export async function postReplyToX(params: {
   text: string;
   inReplyToTweetId?: string;
   mode?: 'reply' | 'standalone';
+  accountUsername?: string;
 }): Promise<PostReplyResponse> {
   const res = await fetch('/api/x/reply', {
     method: 'POST',
@@ -115,6 +131,18 @@ export async function postReplyToX(params: {
     );
   }
   return data as PostReplyResponse;
+}
+
+export async function disconnectXAccount(username: string): Promise<XAccountStatus> {
+  const res = await fetch(`/api/x/accounts/${encodeURIComponent(username)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    throw new Error(data?.error || `Failed to disconnect @${username}`);
+  }
+  return data as XAccountStatus;
 }
 
 export interface VerifyReplyResponse {

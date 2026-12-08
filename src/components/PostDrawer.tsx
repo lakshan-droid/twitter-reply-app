@@ -67,7 +67,7 @@ interface PostDrawerProps {
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
   onSubmitForApproval: (id: number) => void;
-  onApproveAndPost: (id: number, finalText: string) => void;
+  onApproveAndPost: (id: number, finalText: string, selectedAccount?: string) => void;
   onRejectDraft: (id: number, reason: string) => void;
 }
 
@@ -341,7 +341,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               }}
             >
               <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                Pending Approver Review (Drafted by {owner?.name})
+                Pending Admin Review (Drafted by {owner?.name} · Suggested: {post.replyAccount})
               </div>
               <p
                 style={{
@@ -357,14 +357,26 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
 
               {canApprove ? (
                 <>
-                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                  <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select
+                      aria-label="Choose X account to post from"
+                      className="btn"
+                      value={selectedAccount}
+                      onChange={(e) => onChangeAccount(e.target.value)}
+                    >
+                      {accounts.map((a) => (
+                        <option key={a.id} value={a.name}>
+                          Post as {a.name} ({a.department})
+                        </option>
+                      ))}
+                    </select>
                     <button
                       type="button"
                       className="btn coral"
                       disabled={adminSettings.pauseAllPosting}
-                      onClick={() => onApproveAndPost(post.id, post.draftText || '')}
+                      onClick={() => onApproveAndPost(post.id, post.draftText || '', selectedAccount)}
                     >
-                      <Send size={13} /> Approve &amp; Post ({post.eligibleForApi ? 'API' : 'X Hand-off'})
+                      <Send size={13} /> Approve &amp; Post as {selectedAccount}
                     </button>
                     <button
                       type="button"

@@ -10,7 +10,9 @@ function xApiDevMiddleware(): Plugin {
         if (
           !req.url?.startsWith('/api/x/') &&
           !req.url?.startsWith('/api/auth/') &&
-          !req.url?.startsWith('/api/members')
+          !req.url?.startsWith('/api/members') &&
+          !req.url?.startsWith('/api/workspace/') &&
+          !req.url?.startsWith('/api/migrate/')
         ) {
           return next();
         }

@@ -3,6 +3,8 @@ import {
   ArrowRight,
   ArrowUpRight,
   ChevronDown,
+  Copy,
+  Download,
   ExternalLink,
   Eye,
   Heart,
@@ -19,6 +21,7 @@ import {
   TweetPost,
 } from '../types';
 import { formatCompactNumber } from '../utils/replyHelpers';
+import { buildShareableText, downloadPostsCsv } from '../utils/exportLinks';
 import { DotMatrixNumber } from './DotMatrixNumber';
 
 interface AtlasOverviewProps {
@@ -34,10 +37,12 @@ interface AtlasOverviewProps {
   isFetchingLive: boolean;
   autoRefreshEnabled: boolean;
   onToggleAutoRefresh: () => void;
+  fetchIntervalSec?: number;
   lastSyncedLabel: string;
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
   onApproveAndPost: (id: number, text: string) => void;
+  onNotify?: (msg: string) => void;
 }
 
 export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
@@ -53,10 +58,12 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   isFetchingLive,
   autoRefreshEnabled,
   onToggleAutoRefresh,
+  fetchIntervalSec = 1800,
   lastSyncedLabel,
   onClaim,
   onRelease,
   onApproveAndPost,
+  onNotify,
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [topicFilter, setTopicFilter] = useState<string>('All');
@@ -78,7 +85,13 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   const visiblePosts =
     topicFilter === 'All'
       ? posts
-      : posts.filter((p) => p.categories.includes(topicFilter as TweetPost['categories'][number]));
+      : topicFilter === 'Watchlist'
+      ? posts.filter((p) => p.source === 'Watchlist')
+      : posts.filter(
+          (p) =>
+            p.subtopic === topicFilter ||
+            p.categories.includes(topicFilter as TweetPost['categories'][number])
+        );
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
@@ -144,7 +157,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
               style={{ borderRadius: 999, padding: '6px 12px', fontSize: 11.5 }}
               onClick={onToggleAutoRefresh}
-              title="Automatically fetch new viral X posts every 45 seconds"
+              title={`Automatically fetch new viral X posts every ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`}
             >
               <span
                 style={{
@@ -155,7 +168,10 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                   display: 'inline-block',
                 }}
               />
-              {autoRefreshEnabled ? 'Live 45s' : 'Auto Off'} · {lastSyncedLabel}
+              {autoRefreshEnabled
+                ? `Live ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`
+                : 'Auto Off'}{' '}
+              · {lastSyncedLabel}
             </button>
             <button
               type="button"
@@ -267,7 +283,16 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             </div>
           </div>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            {['All', 'Vibe coding', 'AI & data', 'Multimodal AI', 'Uncensored AI', 'Web3'].map(
+            {[
+              'All',
+              'Watchlist',
+              'Agents / computer use',
+              'Coding agents / vibe coding',
+              'Model launch / new model',
+              'Open source / open weights',
+              'Benchmarks / evals',
+              'Crypto x AI',
+            ].map(
               (t) => (
                 <button
                   key={t}
@@ -279,6 +304,28 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                 </button>
               )
             )}
+            <button
+              type="button"
+              className="atlas-pill-btn"
+              onClick={() => {
+                if (visiblePosts.length === 0) return;
+                navigator.clipboard?.writeText(buildShareableText(visiblePosts)).catch(() => {});
+                onNotify?.(`Copied ${visiblePosts.length} X links & reply ideas to clipboard`);
+              }}
+            >
+              <Copy size={12} /> Copy Links
+            </button>
+            <button
+              type="button"
+              className="atlas-pill-btn"
+              onClick={() => {
+                if (visiblePosts.length === 0) return;
+                downloadPostsCsv(visiblePosts);
+                onNotify?.(`Exported ${visiblePosts.length} X posts to CSV`);
+              }}
+            >
+              <Download size={12} /> CSV
+            </button>
             <button
               type="button"
               className="atlas-pill-btn"
