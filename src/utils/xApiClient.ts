@@ -14,6 +14,8 @@ export interface FetchViralResponse {
     nextKeywordSinceId?: string | null;
     queryUsed: string;
     fetchedAt: string;
+    skipped?: boolean;
+    nextFetchAtMs?: number;
   };
 }
 
@@ -209,6 +211,8 @@ export interface RegionalTrendsResponse {
     readCostUsd: number;
     queryUsed: string;
     fetchedAt: string;
+    skipped?: boolean;
+    nextFetchAtMs?: number;
   };
 }
 

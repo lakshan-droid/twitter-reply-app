@@ -191,13 +191,15 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const [isFetchingLive, setIsFetchingLive] = useState(false);
-  const [hasAutoFetched, setHasAutoFetched] = useState(false);
   const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
   const [fetchIntervalSec, setFetchIntervalSec] = useState<number>(() => {
     const val = Number(localStorage.getItem('xreply-fetch-interval-sec') || 1800);
     return val >= 15 ? val : 1800;
   });
-  const [nextFetchAtMs, setNextFetchAtMs] = useState<number>(() => Date.now() + 1800_000);
+  const [nextFetchAtMs, setNextFetchAtMs] = useState<number>(() => {
+    const slotMs = 1800_000;
+    return Math.ceil(Date.now() / slotMs) * slotMs;
+  });
   const [watchlistSinceId, setWatchlistSinceId] = useState<string>(
     () => localStorage.getItem('xreply-watchlist-since-id') || ''
   );
@@ -898,7 +900,21 @@ export function App() {
       });
 
       setLastSyncedLabel(formatNowTime());
-      setNextFetchAtMs(Date.now() + fetchIntervalSec * 1000);
+      const slotMs = fetchIntervalSec * 1000;
+      const nextBoundary =
+        meta.nextFetchAtMs ||
+        (fetchIntervalSec === 1800
+          ? Math.ceil(Date.now() / slotMs) * slotMs
+          : Date.now() + slotMs);
+      setNextFetchAtMs(nextBoundary);
+
+      if (meta.skipped) {
+        const ws = await fetchWorkspaceState().catch(() => null);
+        if (ws?.hydrated && ws.posts?.length) {
+          setPosts(ws.posts.filter(isRealPost));
+        }
+        return;
+      }
 
       if (meta.nextWatchlistSinceId) {
         setWatchlistSinceId(meta.nextWatchlistSinceId);
@@ -958,21 +974,34 @@ export function App() {
     }
   };
 
-  useEffect(() => {
-    if (isAuthenticated && autoRefreshEnabled && !hasAutoFetched) {
-      setHasAutoFetched(true);
-      void handleFetchLivePosts('All', undefined, true, 'Initial');
-    }
-  }, [isAuthenticated, autoRefreshEnabled, hasAutoFetched]);
-
-  // Automatic configurable-interval live tweet refresh (incremental since_id)
+  // Automatic UTC-aligned 30m live tweet refresh (shared across all browsers/users via Supabase)
   useEffect(() => {
     if (!isAuthenticated || !autoRefreshEnabled) return;
-    setNextFetchAtMs(Date.now() + fetchIntervalSec * 1000);
-    const interval = setInterval(() => {
-      void handleFetchLivePosts(selectedTopic, undefined, true, 'Auto');
-    }, fetchIntervalSec * 1000);
-    return () => clearInterval(interval);
+    const slotMs = fetchIntervalSec * 1000;
+    let timerId: ReturnType<typeof setTimeout> | null = null;
+    let cancelled = false;
+
+    const scheduleNext = () => {
+      if (cancelled) return;
+      const now = Date.now();
+      const targetAt =
+        fetchIntervalSec === 1800
+          ? Math.ceil(now / slotMs) * slotMs
+          : now + slotMs;
+      setNextFetchAtMs(targetAt);
+      const jitterMs = 1000 + Math.floor(Math.random() * 2500);
+      const delayMs = Math.max(1000, targetAt - now + jitterMs);
+      timerId = setTimeout(async () => {
+        await handleFetchLivePosts(selectedTopic, undefined, true, 'Auto');
+        scheduleNext();
+      }, delayMs);
+    };
+
+    scheduleNext();
+    return () => {
+      cancelled = true;
+      if (timerId) clearTimeout(timerId);
+    };
   }, [isAuthenticated, autoRefreshEnabled, fetchIntervalSec, selectedTopic, searchTagQuery, watchlistSinceId, keywordSinceId]);
 
   const handleLoadRegionalTrends = async (

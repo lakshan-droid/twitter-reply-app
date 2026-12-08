@@ -1339,6 +1339,8 @@ function maxTweetId(a, b) {
 export const DAILY_BUDGET_USD = 100;
 export const TWO_DAY_BUDGET_USD = 200;
 const READ_COST_USD = 0.005;
+const UTC_SLOT_MS = 30 * 60 * 1000;
+let lastUtcSlotInMemory = 0;
 
 function getDailySpendPath(rootDir = process.cwd()) {
   return path.join(getRuntimeDataDir(rootDir), 'daily-spend.json');
@@ -1432,6 +1434,71 @@ export async function fetchViralPosts({
 
   const startedAt = Date.now();
   const now = startedAt;
+  const currentUtcSlot = Math.floor(now / UTC_SLOT_MS);
+  const nextUtcFetchAtMs = (currentUtcSlot + 1) * UTC_SLOT_MS;
+
+  // Enforce one shared fetch per 30-minute UTC window across all browsers/users
+  if (!query) {
+    let alreadyFetchedSlot = lastUtcSlotInMemory >= currentUtcSlot;
+    let existingCursors = {};
+    try {
+      if (await isSupabaseReady(rootDir)) {
+        const kvRows = await sbRequest('echo_kv_state?key=eq.sync_cursors&select=value', { rootDir });
+        existingCursors = (Array.isArray(kvRows) && kvRows[0]?.value) || {};
+        if (Number(existingCursors.lastUtcSlot || 0) >= currentUtcSlot) {
+          alreadyFetchedSlot = true;
+        }
+      }
+    } catch {
+      // ignore Supabase read error and use memory guard
+    }
+
+    if (alreadyFetchedSlot) {
+      return {
+        posts: [],
+        meta: {
+          skipped: true,
+          fetchedCount: 0,
+          addedCount: 0,
+          watchlistCount: 0,
+          keywordCount: 0,
+          readCostUsd: 0,
+          durationMs: 0,
+          dailyBudget: budgetBefore,
+          mode: watchlistSinceId || keywordSinceId ? 'since_id' : '24h_window',
+          nextWatchlistSinceId: watchlistSinceId || null,
+          nextKeywordSinceId: keywordSinceId || null,
+          nextFetchAtMs: nextUtcFetchAtMs,
+          queryUsed: 'skipped_utc_slot',
+          fetchedAt: new Date(now).toISOString(),
+        },
+      };
+    }
+
+    lastUtcSlotInMemory = currentUtcSlot;
+    try {
+      if (await isSupabaseReady(rootDir)) {
+        await sbRequest('echo_kv_state?on_conflict=key', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: [
+            {
+              key: 'sync_cursors',
+              value: {
+                ...existingCursors,
+                lastUtcSlot: currentUtcSlot,
+                lastFetchedAtMs: now,
+              },
+              updated_at: new Date(now).toISOString(),
+            },
+          ],
+          rootDir,
+        });
+      }
+    } catch {
+      // non-fatal
+    }
+  }
   const existingSet = new Set(existingUrls.map((u) => u.toLowerCase()));
   let totalReadCount = 0;
   const allPosts = [];
@@ -1555,6 +1622,7 @@ export async function fetchViralPosts({
       mode: watchlistSinceId || keywordSinceId ? 'since_id' : '24h_window',
       nextWatchlistSinceId,
       nextKeywordSinceId,
+      nextFetchAtMs: nextUtcFetchAtMs,
       queryUsed: queriesUsed.join(' | '),
       fetchedAt: new Date(now).toISOString(),
     },
