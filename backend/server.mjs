@@ -28,13 +28,17 @@ import {
 const PORT = Number(process.env.API_PORT || 8000);
 
 function sendJson(res, status, data) {
-  res.writeHead(status, {
+  const headers = {
     'Content-Type': 'application/json',
     'X-Content-Type-Options': 'nosniff',
     'X-Frame-Options': 'DENY',
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
-  });
+  };
+  if (process.env.VERCEL || process.env.AWS_LAMBDA_FUNCTION_NAME) {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
+  res.writeHead(status, headers);
   res.end(JSON.stringify(data));
 }
 

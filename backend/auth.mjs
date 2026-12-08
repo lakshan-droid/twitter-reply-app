@@ -335,6 +335,9 @@ function sendJsonWithCookie(res, status, data, cookieValue = null) {
     'Referrer-Policy': 'no-referrer',
     'Cache-Control': 'no-store',
   };
+  if (isServerlessRuntime()) {
+    headers['Strict-Transport-Security'] = 'max-age=31536000; includeSubDomains';
+  }
   if (cookieValue !== null) {
     headers['Set-Cookie'] = cookieValue;
   }
@@ -344,13 +347,15 @@ function sendJsonWithCookie(res, status, data, cookieValue = null) {
 
 function makeSessionCookie(token) {
   const maxAge = Math.floor(SESSION_TTL_MS / 1000);
-  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}`;
+  const secureFlag = isServerlessRuntime() ? '; Secure' : '';
+  return `${SESSION_COOKIE}=${encodeURIComponent(token)}; HttpOnly; SameSite=Lax; Path=/; Max-Age=${maxAge}${secureFlag}`;
 }
 
 const pendingGoogleStates = new Map();
 
 function clearSessionCookie() {
-  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0`;
+  const secureFlag = isServerlessRuntime() ? '; Secure' : '';
+  return `${SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0${secureFlag}`;
 }
 
 export async function handleAuthRequest(req, res, readJsonBody, rootDir = process.cwd()) {
@@ -563,6 +568,14 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
   }
 
   if (pathname === '/api/auth/signup' && req.method === 'POST') {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(`signup:${ip}`, 5, 15 * 60_000);
+    if (!limit.allowed) {
+      sendJsonWithCookie(res, 429, {
+        error: `Too many signup attempts. Try again in ${limit.retryAfterSec}s.`,
+      });
+      return true;
+    }
     try {
       const body = await readJsonBody(req);
       const name = String(body.name || '').trim();
