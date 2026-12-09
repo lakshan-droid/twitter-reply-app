@@ -107,9 +107,12 @@ const DUMMY_TWEET_IDS = [
   '1892011122334455667',
 ];
 
+const EXCLUDED_HANDLES = new Set(['@elonmusk', '@cz_binance']);
+
 function isRealPost(p: TweetPost): boolean {
   const url = String(p?.tweetUrl || '');
   if (DUMMY_TWEET_IDS.some((id) => url.includes(id))) return false;
+  if (EXCLUDED_HANDLES.has(String(p?.handle || '').toLowerCase())) return false;
   return (p?.views ?? 0) >= 3000;
 }
 
@@ -145,9 +148,10 @@ export function App() {
       if (saved) {
         const parsed = JSON.parse(saved);
         if (Array.isArray(parsed) && parsed.length > 0) {
-          const existingHandles = new Set(parsed.map((w: WatchlistAccount) => w.handle.toLowerCase()));
+          const cleaned = parsed.filter((w: WatchlistAccount) => !EXCLUDED_HANDLES.has(w.handle.toLowerCase()));
+          const existingHandles = new Set(cleaned.map((w: WatchlistAccount) => w.handle.toLowerCase()));
           const missing = INITIAL_WATCHLIST.filter((w) => !existingHandles.has(w.handle.toLowerCase()));
-          return [...parsed, ...missing];
+          return [...cleaned, ...missing];
         }
       }
     } catch {
@@ -344,7 +348,11 @@ export function App() {
         if (ws.storage === 'supabase') {
           if (ws.hydrated) {
             if (ws.posts?.length) setPosts(ws.posts.filter(isRealPost));
-            if (ws.watchlist?.length) setWatchlist(ws.watchlist);
+            if (ws.watchlist?.length) {
+              setWatchlist(
+                ws.watchlist.filter((w) => !EXCLUDED_HANDLES.has(w.handle.toLowerCase()))
+              );
+            }
             if (ws.fetchLogs?.length) setFetchLogs(ws.fetchLogs);
             if (ws.auditEvents?.length) setAuditEvents(ws.auditEvents);
             if (ws.adminSettings) setAdminSettings(ws.adminSettings);

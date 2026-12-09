@@ -4,7 +4,6 @@ import path from 'node:path';
 import { decryptJson, encryptJson, isSupabaseReady, sbRequest } from './supabase.mjs';
 
 export const DEFAULT_WATCHLIST_HANDLES = [
-  'elonmusk',
   'karpathy',
   'sama',
   'DarioAmodei',
@@ -15,13 +14,17 @@ export const DEFAULT_WATCHLIST_HANDLES = [
   'thsottiaux',
   'levelsio',
   'VeniceAI',
-  'cz_binance',
   'genspark_ai',
   'VitalikButerin',
   'NousResearch',
   'brian_armstrong',
   'milesdeutscher',
+  'swyx',
+  'simonw',
+  'DrJimFan',
 ];
+
+const EXCLUDED_HANDLES = new Set(['elonmusk', 'cz_binance']);
 
 const EXCLUDED_TOPIC_REGEX =
   /\b(agi|superintelligence|humanoid|optimus|self-driving|datacenter|data center|h100|b200|tpu|clinical trial|biotech|medicine)\b/i;
@@ -249,6 +252,9 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
     .map((tweet, idx) => {
       const user = usersById.get(tweet.author_id) || {};
       const username = user.username || 'x_user';
+      if (EXCLUDED_HANDLES.has(username.toLowerCase())) {
+        return null;
+      }
       const handle = `@${username}`;
       const authorName = user.name || username;
       const tweetUrl = `https://x.com/${username}/status/${tweet.id}`;
@@ -273,6 +279,9 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
         return null;
       }
       if (views < MIN_POST_VIEWS) {
+        return null;
+      }
+      if (source === 'Keyword Search' && likes < 10) {
         return null;
       }
       const followers = user.public_metrics?.followers_count ?? 0;

@@ -70,7 +70,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [topicFilter, setTopicFilter] = useState<string>('All');
-  const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'velocity'>('recent');
+  const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'views' | 'velocity'>('engagement');
 
   useEffect(() => {
     if (openDropdownId === null) return;
@@ -104,11 +104,37 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
       }
       return b.id - a.id;
     }
+    if (sortMode === 'views') {
+      return (b.views || 0) - (a.views || 0);
+    }
     if (sortMode === 'velocity') {
       return (b.momentum || 0) - (a.momentum || 0);
     }
     return b.likes * 3 + b.reposts * 4 + b.replies * 2 - (a.likes * 3 + a.reposts * 4 + a.replies * 2);
   });
+
+  const categoryOptions = [
+    'All',
+    'Watchlist',
+    'Agents / computer use',
+    'Coding agents / vibe coding',
+    'Model launch / new model',
+    'Open source / open weights',
+    'Benchmarks / evals',
+    'Crypto x AI',
+    'Consumer apps / features',
+    'Image / video generation',
+    'AI safety / security',
+  ];
+
+  const getCategoryCount = (cat: string) => {
+    if (cat === 'All') return posts.length;
+    if (cat === 'Watchlist') return posts.filter((p) => p.source === 'Watchlist').length;
+    return posts.filter(
+      (p) =>
+        p.subtopic === cat || p.categories.includes(cat as TweetPost['categories'][number])
+    ).length;
+  };
 
   const pendingPosts = posts.filter((p) => p.status === 'Pending approval');
   const topPending = pendingPosts[0] || null;
@@ -297,37 +323,32 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               Click any tweet to open its reply workspace, AI suggestions, and approval options in the side panel
             </div>
           </div>
-          <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
-            {[
-              'All',
-              'Watchlist',
-              'Agents / computer use',
-              'Coding agents / vibe coding',
-              'Model launch / new model',
-              'Open source / open weights',
-              'Benchmarks / evals',
-              'Crypto x AI',
-            ].map(
-              (t) => (
-                <button
-                  key={t}
-                  type="button"
-                  className={`comment-type-pill ${topicFilter === t ? 'active' : ''}`}
-                  onClick={() => setTopicFilter(t)}
-                >
-                  {t}
-                </button>
-              )
-            )}
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <select
+              aria-label="Filter by category"
+              className="atlas-pill-btn"
+              value={topicFilter}
+              onChange={(e) => setTopicFilter(e.target.value)}
+              style={{ cursor: 'pointer', fontWeight: 600 }}
+            >
+              {categoryOptions.map((cat) => (
+                <option key={cat} value={cat}>
+                  {cat === 'All' ? `All Categories (${getCategoryCount(cat)})` : `${cat} (${getCategoryCount(cat)})`}
+                </option>
+              ))}
+            </select>
             <select
               aria-label="Sort trending tweets"
               className="atlas-pill-btn"
               value={sortMode}
-              onChange={(e) => setSortMode(e.target.value as 'recent' | 'engagement' | 'velocity')}
+              onChange={(e) =>
+                setSortMode(e.target.value as 'recent' | 'engagement' | 'views' | 'velocity')
+              }
               style={{ cursor: 'pointer', fontWeight: 600 }}
             >
-              <option value="recent">Most Recent</option>
               <option value="engagement">Top Engagement</option>
+              <option value="recent">Most Recent</option>
+              <option value="views">Most Viewed</option>
               <option value="velocity">Fastest Rising</option>
             </select>
             <button

@@ -75,16 +75,6 @@ export const CONNECTED_ACCOUNTS: ConnectedAccount[] = [];
 
 export const INITIAL_WATCHLIST: WatchlistAccount[] = [
   {
-    id: 'w-elon',
-    name: 'Elon Musk',
-    handle: '@elonmusk',
-    category: 'Big Tech & Founders',
-    followers: '205M',
-    lastChecked: 'Just now',
-    postsToday: 6,
-    enabled: true,
-  },
-  {
     id: 'w-venice',
     name: 'Venice AI',
     handle: '@VeniceAI',
@@ -92,16 +82,6 @@ export const INITIAL_WATCHLIST: WatchlistAccount[] = [
     followers: '180K',
     lastChecked: 'Just now',
     postsToday: 4,
-    enabled: true,
-  },
-  {
-    id: 'w-cz',
-    name: 'CZ BNB',
-    handle: '@cz_binance',
-    category: 'Crypto Leaders',
-    followers: '9.8M',
-    lastChecked: 'Just now',
-    postsToday: 3,
     enabled: true,
   },
   {
