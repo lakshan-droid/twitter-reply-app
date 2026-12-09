@@ -29,8 +29,40 @@ const EXCLUDED_HANDLES = new Set(['elonmusk', 'cz_binance']);
 const EXCLUDED_TOPIC_REGEX =
   /\b(agi|superintelligence|humanoid|optimus|self-driving|datacenter|data center|h100|b200|tpu|clinical trial|biotech|medicine)\b/i;
 
+export const AI_TOPICS = [
+  'Benchmarks / evals',
+  'AI & jobs / society',
+  'AI for science / research',
+  'AI safety / security',
+  'Agents / computer use',
+  'Coding agents / vibe coding',
+  'Consumer apps / features',
+  'Image / video generation',
+  'Model launch / new model',
+  'Open source / open weights',
+  'Business / IPO / funding',
+  'Prompting / tips / tutorials',
+];
+
+export const CRYPTO_AI_TOPICS = [
+  'Consumer AI apps in crypto',
+  'Decentralized training / open models',
+  'Prompting / AI how-tos by crypto KOLs',
+  'Decentralized compute / GPU',
+  'Data / attribution / ownership',
+  'AI agents (general, onchain)',
+  'AI x crypto market / trading',
+  'Verifiable / private AI (TEE, ZK)',
+  'Exchanges / big crypto co. AI moves',
+  'AI agents + payments (x402)',
+  'Agent tokens / launchpads',
+];
+
+export const ALL_23_TOPICS = [...AI_TOPICS, ...CRYPTO_AI_TOPICS];
+
 const TOPIC_QUERIES = {
   All: '(("claude code" OR codex OR "vibe coding" OR "ai agent" OR OpenClaw OR MCP OR LMArena OR "ARC-AGI" OR "SWE-bench") OR (x402 OR "Nous Research" OR "uncensored ai" OR "open weights")) -is:retweet -is:reply lang:en',
+  // Tab 1: AI (12 topics)
   'Benchmarks / evals': '(LMArena OR "ARC-AGI" OR "SWE-bench" OR GPQA OR HLE OR benchmark OR evals OR SOTA) -is:retweet -is:reply lang:en',
   'AI & jobs / society': '("AI jobs" OR "white-collar" OR "future of software" OR "AI education" OR "AI policy") -is:retweet -is:reply lang:en',
   'AI for science / research': '("AI research" OR "math proof" OR interpretability OR arxiv OR "research paper" AI) -is:retweet -is:reply lang:en',
@@ -43,8 +75,20 @@ const TOPIC_QUERIES = {
   'Open source / open weights': '("open weights" OR "open source AI" OR Qwen OR DeepSeek OR Llama OR Gemma OR "uncensored ai") -is:retweet -is:reply lang:en',
   'Business / IPO / funding': '("AI valuation" OR "AI revenue" OR "AI funding" OR "AI IPO" OR "enterprise AI") -is:retweet -is:reply lang:en',
   'Prompting / tips / tutorials': '("Claude tips" OR "Codex tips" OR "prompting" OR "AI workflow" OR "skills setup") -is:retweet -is:reply lang:en',
-  'Crypto x AI': '(x402 OR "ERC-8004" OR "Nous Research" OR Hermes OR "agent wallet" OR Aethir OR Bittensor OR TAO OR Virtuals OR aixbt OR ai16z OR "verifiable AI") -is:retweet -is:reply lang:en',
+  // Tab 2: Crypto x AI (11 topics)
+  'Consumer AI apps in crypto': '(VeniceAI OR "crypto AI app" OR "onchain AI" OR "Web3 AI" OR "AI wallet") -is:retweet -is:reply lang:en',
+  'Decentralized training / open models': '("Nous Research" OR Gensyn OR PrimeIntellect OR "decentralized training" OR "open models" crypto) -is:retweet -is:reply lang:en',
+  'Prompting / AI how-tos by crypto KOLs': '(("crypto" OR "web3" OR "onchain") ("AI workflow" OR "claude code" OR "prompting" OR "AI agent" OR "cursor")) -is:retweet -is:reply lang:en',
+  'Decentralized compute / GPU': '(Aethir OR Akash OR Render OR io.net OR "decentralized compute" OR "GPU network") -is:retweet -is:reply lang:en',
+  'Data / attribution / ownership': '(Vana OR Grass OR Sahara OR Ocean OR "AI data" OR "data ownership" OR "data attribution" crypto) -is:retweet -is:reply lang:en',
+  'AI agents (general, onchain)': '("onchain agent" OR "AI agent" OR Virtuals OR aixbt OR ai16z OR ElizaOS OR "agent framework" crypto) -is:retweet -is:reply lang:en',
+  'AI x crypto market / trading': '(Bittensor OR TAO OR Virtuals OR aixbt OR "AI coins" OR "AI tokens" OR "AI trading" crypto) -is:retweet -is:reply lang:en',
+  'Verifiable / private AI (TEE, ZK)': '("verifiable AI" OR "zkML" OR "TEE" AI OR "confidential AI" OR Phala OR Modulus OR "private AI" crypto) -is:retweet -is:reply lang:en',
+  'Exchanges / big crypto co. AI moves': '((Coinbase OR Binance OR OKX OR Kraken OR Circle OR Stripe) ("AI agent" OR "x402" OR "AI" OR "MCP")) -is:retweet -is:reply lang:en',
+  'AI agents + payments (x402)': '(x402 OR "ERC-8004" OR "agent payments" OR "agent wallet" OR "USDC" "AI agent") -is:retweet -is:reply lang:en',
+  'Agent tokens / launchpads': '("agent launchpad" OR Virtuals OR Clanker OR "agent token" OR Pump.fun AI OR "AI launchpad") -is:retweet -is:reply lang:en',
   // Legacy aliases kept compatible
+  'Crypto x AI': '(x402 OR "ERC-8004" OR "Nous Research" OR Hermes OR "agent wallet" OR Aethir OR Bittensor OR TAO OR Virtuals OR aixbt OR ai16z OR "verifiable AI") -is:retweet -is:reply lang:en',
   'Vibe coding': '(Codex OR "Claude Code" OR Cursor OR Copilot OR "vibe coding") -is:retweet -is:reply lang:en',
   'AI & data': '("AI agent" OR MCP OR benchmark OR evals OR "AI research") -is:retweet -is:reply lang:en',
   'Multimodal AI': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "voice AI") -is:retweet -is:reply lang:en',
@@ -114,12 +158,18 @@ function formatTimestampLabel(date) {
   });
 }
 
-function classifySubtopic(text) {
+function classifySubtopic(text, fallbackTopic = '') {
   const lower = text.toLowerCase();
+  if (/(x402|erc-8004|agent payment|agent wallet)/.test(lower)) return 'AI agents + payments (x402)';
+  if (/(verifiable ai|zkml|confidential ai|phala|modulus)/.test(lower)) return 'Verifiable / private AI (TEE, ZK)';
+  if (/(aethir|akash|io\.net|decentralized compute|gpu network)/.test(lower)) return 'Decentralized compute / GPU';
+  if (/(nous research|gensyn|primeintellect|decentralized training)/.test(lower)) return 'Decentralized training / open models';
+  if (/(vana|grass|sahara|data ownership|data attribution)/.test(lower)) return 'Data / attribution / ownership';
+  if (/(agent launchpad|clanker|agent token|ai launchpad)/.test(lower)) return 'Agent tokens / launchpads';
   if (/(lmarena|arc-agi|swe-bench|gpqa|hle|benchmark|sota|eval)/.test(lower)) return 'Benchmarks / evals';
   if (/(codex|claude code|cursor|copilot|vibe cod)/.test(lower)) return 'Coding agents / vibe coding';
   if (/(openclaw|hermes|mcp|computer use|agent memory|agent framework)/.test(lower)) return 'Agents / computer use';
-  if (/(x402|erc-8004|agent wallet|usdc|nous research|bittensor|tao|virtuals|aixbt|ai16z|aethir)/.test(lower)) return 'Crypto x AI';
+  if (/(bittensor|tao|virtuals|aixbt|ai16z)/.test(lower)) return 'AI x crypto market / trading';
   if (/(veo|sora|gemini omni|nano banana|midjourney|video gen|image gen)/.test(lower)) return 'Image / video generation';
   if (/(open weight|open-source|deepseek|qwen|kimi|minimax|llama|gemma|uncensored)/.test(lower)) return 'Open source / open weights';
   if (/(gpt-5|opus|sonnet|fable|grok|new model|model launch)/.test(lower)) return 'Model launch / new model';
@@ -129,6 +179,7 @@ function classifySubtopic(text) {
   if (/(arxiv|paper|math proof|interpretability|research)/.test(lower)) return 'AI for science / research';
   if (/(prompt|how-to|tutorial|workflow|skills setup)/.test(lower)) return 'Prompting / tips / tutorials';
   if (/(chatgpt|gemini|claude|voice|memory)/.test(lower)) return 'Consumer apps / features';
+  if (fallbackTopic && fallbackTopic !== 'All') return fallbackTopic;
   return 'AI & data';
 }
 
@@ -296,7 +347,7 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
           : 'Normal';
 
       const categories = classifyCategories(tweet.text || '', topic);
-      const subtopic = classifySubtopic(tweet.text || '');
+      const subtopic = classifySubtopic(tweet.text || '', topic);
 
       const initials =
         authorName
@@ -1594,25 +1645,24 @@ export async function fetchViralPosts({
     }
   }
 
-  // 2. AI & Viral Keyword Search (fan out across core topic buckets when topic === 'All')
+  // 2. AI & Crypto x AI Keyword Search (fan out across all 23 topics when topic === 'All')
   const trimmedQ = query.trim();
   const hasOperators = /\b(OR|AND)\b|from:|"|\(/.test(trimmedQ);
-  const keywordQueries = trimmedQ
+  const keywordTopicItems = trimmedQ
     ? [
-        `${
-          hasOperators ? trimmedQ : `("${trimmedQ}" OR (${trimmedQ}))`
-        } -is:retweet -is:reply lang:en`,
+        {
+          topicName: topic || 'All',
+          query: `${
+            hasOperators ? trimmedQ : `("${trimmedQ}" OR (${trimmedQ}))`
+          } -is:retweet -is:reply lang:en`,
+        },
       ]
     : topic === 'All'
-    ? [
-        TOPIC_QUERIES['Agents / computer use'],
-        TOPIC_QUERIES['Coding agents / vibe coding'],
-        TOPIC_QUERIES['Model launch / new model'],
-        TOPIC_QUERIES['Open source / open weights'],
-        TOPIC_QUERIES['Benchmarks / evals'],
-        TOPIC_QUERIES['Crypto x AI'],
-      ]
-    : [TOPIC_QUERIES[topic] || TOPIC_QUERIES.All];
+    ? ALL_23_TOPICS.map((name) => ({
+        topicName: name,
+        query: TOPIC_QUERIES[name],
+      }))
+    : [{ topicName: topic, query: TOPIC_QUERIES[topic] || TOPIC_QUERIES.All }];
 
   const remainingBudgetReads = Math.floor(
     Math.min(budgetBefore.remainingTodayUsd, budgetBefore.remainingTwoDayUsd) / READ_COST_USD
@@ -1625,27 +1675,36 @@ export async function fetchViralPosts({
     throw err;
   }
 
+  const maxAffordableQueries = Math.max(1, Math.floor(remainingBudgetReads / 10));
+  const activeTopicItems = keywordTopicItems.slice(0, maxAffordableQueries);
+
   const perQueryMax =
     topic === 'All' && !trimmedQ
       ? Math.min(100, Math.max(20, Number(maxResults) || 100))
       : Math.min(100, Math.max(30, Number(maxResults) || 100));
   const safePerQueryMax = Math.max(
     10,
-    Math.min(perQueryMax, Math.floor(remainingBudgetReads / Math.max(1, keywordQueries.length)))
+    Math.min(perQueryMax, Math.floor(remainingBudgetReads / Math.max(1, activeTopicItems.length)))
   );
 
-  const kwResponses = await Promise.all(
-    keywordQueries.map((q) => {
-      queriesUsed.push(q);
-      return runXSearch({
-        bearerToken,
-        searchQuery: q,
-        maxResults: safePerQueryMax,
-        sortOrder: 'relevancy',
-        sinceId: keywordSinceId,
-      });
-    })
-  );
+  // Batch queries in groups of 8 to respect X API rate limits cleanly
+  const kwResponses = [];
+  for (let i = 0; i < activeTopicItems.length; i += 8) {
+    const batch = activeTopicItems.slice(i, i + 8);
+    const batchResults = await Promise.all(
+      batch.map((item) => {
+        queriesUsed.push(item.query);
+        return runXSearch({
+          bearerToken,
+          searchQuery: item.query,
+          maxResults: safePerQueryMax,
+          sortOrder: 'relevancy',
+          sinceId: keywordSinceId,
+        }).then((res) => ({ ...res, topicName: item.topicName }));
+      })
+    );
+    kwResponses.push(...batchResults);
+  }
 
   for (const kwRes of kwResponses) {
     totalReadCount += kwRes.tweets.length;
@@ -1657,7 +1716,7 @@ export async function fetchViralPosts({
       users: kwRes.users,
       source: 'Keyword Search',
       priority: 'Normal',
-      topic,
+      topic: kwRes.topicName || topic,
       existingSet,
       now,
     });

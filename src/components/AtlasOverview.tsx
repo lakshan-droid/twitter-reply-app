@@ -133,15 +133,31 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   const categoryOptions = [
     'All',
     'Watchlist',
+    // Tab 1: AI (12)
+    'Benchmarks / evals',
+    'AI & jobs / society',
+    'AI for science / research',
+    'AI safety / security',
     'Agents / computer use',
     'Coding agents / vibe coding',
-    'Model launch / new model',
-    'Open source / open weights',
-    'Benchmarks / evals',
-    'Crypto x AI',
     'Consumer apps / features',
     'Image / video generation',
-    'AI safety / security',
+    'Model launch / new model',
+    'Open source / open weights',
+    'Business / IPO / funding',
+    'Prompting / tips / tutorials',
+    // Tab 2: Crypto x AI (11)
+    'Consumer AI apps in crypto',
+    'Decentralized training / open models',
+    'Prompting / AI how-tos by crypto KOLs',
+    'Decentralized compute / GPU',
+    'Data / attribution / ownership',
+    'AI agents (general, onchain)',
+    'AI x crypto market / trading',
+    'Verifiable / private AI (TEE, ZK)',
+    'Exchanges / big crypto co. AI moves',
+    'AI agents + payments (x402)',
+    'Agent tokens / launchpads',
   ];
 
   const getCategoryCount = (cat: string) => {
