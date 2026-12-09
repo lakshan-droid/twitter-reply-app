@@ -463,9 +463,11 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                       {post.status}
                     </span>
                   </div>
-                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coral)', whiteSpace: 'nowrap' }}>
-                    {post.source === 'Watchlist' ? '★ ' : ''}▲ {post.momentum}/m
-                  </div>
+                  {post.source === 'Watchlist' && (
+                    <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coral)', whiteSpace: 'nowrap' }}>
+                      ★ Watchlist
+                    </div>
+                  )}
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 9, marginBottom: 10 }}>
