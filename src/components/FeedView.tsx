@@ -336,7 +336,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <th>Author &amp; Post</th>
                   <th>Topics</th>
                   <th>Source</th>
-                  <th>Velocity</th>
+                  <th>Posted</th>
                   <th>Engagement</th>
                   <th>Status</th>
                   <th>Assignee</th>
@@ -416,10 +416,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         )}
                       </td>
                       <td>
-                        <span style={{ fontSize: 12, fontWeight: 600, color: 'var(--coral)', display: 'block' }}>
-                          ▲ {post.momentum}/m
-                        </span>
-                        <span style={{ fontSize: 11, color: 'var(--muted)' }}>{post.timeAgo}</span>
+                        <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{post.timeAgo}</span>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
                         {formatCompactNumber(post.likes)} ♥ ·{' '}
@@ -578,9 +575,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           HIGH PRIORITY
                         </span>
                       )}
-                      <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
-                        ▲ {post.momentum}/min
-                      </div>
                     </div>
                   </div>
 
