@@ -255,7 +255,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             <>
               <div className="approval-inner" style={{ padding: '10px 12px' }}>
                 <div style={{ fontWeight: 700, fontSize: 12.5, marginBottom: 4 }}>
-                  Reply to {topPending.handle} · {topPending.source}
+                  Reply to {topPending.authorName} · {topPending.source}
                 </div>
                 <div className="approval-quote">&ldquo;{topPending.draftText}&rdquo;</div>
               </div>
@@ -340,7 +340,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               type="search"
               aria-label="Search tweets"
               className="atlas-pill-btn"
-              placeholder="Search topic or @handle..."
+              placeholder="Search tweets or topics..."
               value={searchQuery}
               onChange={(e) => {
                 setSearchQuery(e.target.value);
@@ -477,7 +477,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                       {post.authorName}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {post.handle} · {post.timeAgo}
+                      {post.timeAgo}
                     </div>
                   </div>
                   <a
