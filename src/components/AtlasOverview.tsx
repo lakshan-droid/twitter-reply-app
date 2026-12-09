@@ -73,7 +73,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   const [statusTab, setStatusTab] = useState<'all' | 'unclaimed' | 'mine'>('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [showAllCards, setShowAllCards] = useState(false);
-  const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'views' | 'velocity'>('engagement');
+  const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'views'>('recent');
 
   useEffect(() => {
     if (openDropdownId === null) return;
@@ -111,6 +111,14 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
   const visiblePosts = [...filteredPosts].sort((a, b) => {
     if (sortMode === 'recent') {
+      if (a.xPostId && b.xPostId) {
+        try {
+          const diff = BigInt(b.xPostId) - BigInt(a.xPostId);
+          if (diff !== 0n) return diff > 0n ? 1 : -1;
+        } catch {
+          // fallback below
+        }
+      }
       if ((a.ageMin ?? 999999) !== (b.ageMin ?? 999999)) {
         return (a.ageMin ?? 999999) - (b.ageMin ?? 999999);
       }
@@ -118,9 +126,6 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
     }
     if (sortMode === 'views') {
       return (b.views || 0) - (a.views || 0);
-    }
-    if (sortMode === 'velocity') {
-      return (b.momentum || 0) - (a.momentum || 0);
     }
     return b.likes * 3 + b.reposts * 4 + b.replies * 2 - (a.likes * 3 + a.reposts * 4 + a.replies * 2);
   });
@@ -394,14 +399,13 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               className="atlas-pill-btn"
               value={sortMode}
               onChange={(e) =>
-                setSortMode(e.target.value as 'recent' | 'engagement' | 'views' | 'velocity')
+                setSortMode(e.target.value as 'recent' | 'engagement' | 'views')
               }
               style={{ cursor: 'pointer', fontWeight: 600 }}
             >
-              <option value="engagement">Top Engagement</option>
               <option value="recent">Most Recent</option>
+              <option value="engagement">Top Engagement</option>
               <option value="views">Most Viewed</option>
-              <option value="velocity">Fastest Rising</option>
             </select>
             <button
               type="button"
