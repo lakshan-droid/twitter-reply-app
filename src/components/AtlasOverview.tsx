@@ -70,6 +70,9 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 }) => {
   const [openDropdownId, setOpenDropdownId] = useState<number | null>(null);
   const [topicFilter, setTopicFilter] = useState<string>('All');
+  const [statusTab, setStatusTab] = useState<'all' | 'unclaimed' | 'mine'>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [showAllCards, setShowAllCards] = useState(false);
   const [sortMode, setSortMode] = useState<'recent' | 'engagement' | 'views' | 'velocity'>('engagement');
 
   useEffect(() => {
@@ -86,16 +89,25 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
     };
   }, [openDropdownId]);
 
-  const filteredPosts =
-    topicFilter === 'All'
-      ? posts
-      : topicFilter === 'Watchlist'
-      ? posts.filter((p) => p.source === 'Watchlist')
-      : posts.filter(
-          (p) =>
-            p.subtopic === topicFilter ||
-            p.categories.includes(topicFilter as TweetPost['categories'][number])
-        );
+  const qLower = searchQuery.trim().toLowerCase();
+  const filteredPosts = posts.filter((p) => {
+    if (topicFilter === 'Watchlist' && p.source !== 'Watchlist') return false;
+    if (
+      topicFilter !== 'All' &&
+      topicFilter !== 'Watchlist' &&
+      p.subtopic !== topicFilter &&
+      !p.categories.includes(topicFilter as TweetPost['categories'][number])
+    ) {
+      return false;
+    }
+    if (statusTab === 'unclaimed' && p.status !== 'New') return false;
+    if (statusTab === 'mine' && p.ownerId !== actor.id) return false;
+    if (qLower) {
+      const hay = `${p.authorName} ${p.handle} ${p.text} ${p.subtopic || ''}`.toLowerCase();
+      if (!hay.includes(qLower)) return false;
+    }
+    return true;
+  });
 
   const visiblePosts = [...filteredPosts].sort((a, b) => {
     if (sortMode === 'recent') {
@@ -172,8 +184,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
           </div>
 
           <p className="atlas-brief-text" style={{ fontSize: 16, marginBottom: 14 }}>
-            {unclaimedCount} new viral threads need a reply today. {repliedCount} posted from{' '}
-            <strong>@company_official</strong>, and {pendingPosts.length} waiting for approval.
+            {unclaimedCount} new viral threads need a reply today. {repliedCount} replied live to X, and{' '}
+            {pendingPosts.length} waiting for approval.
           </p>
 
           <div className="atlas-brief-foot" style={{ gap: 8, flexWrap: 'nowrap', justifyContent: 'space-between' }}>
@@ -314,28 +326,68 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
 
       {/* FULL-WIDTH TRENDING TWEET LINKS SECTION (Click any tweet to open side drawer) */}
       <section className="atlas-card" style={{ padding: 18 }} aria-label="Trending tweet links">
-        <div className="atlas-card-head" style={{ marginBottom: 14, flexWrap: 'wrap' }}>
+        <div className="atlas-card-head" style={{ marginBottom: 14, flexWrap: 'wrap', gap: 12 }}>
           <div>
             <div style={{ fontWeight: 750, fontSize: 16 }}>
               Trending Tweet Links ({visiblePosts.length})
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-              Click any tweet to open its reply workspace, AI suggestions, and approval options in the side panel
+              Click any card to draft &amp; reply, or click 𝕏 Link to open the original post
             </div>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            <input
+              type="search"
+              aria-label="Search tweets"
+              className="atlas-pill-btn"
+              placeholder="Search topic or @handle..."
+              value={searchQuery}
+              onChange={(e) => {
+                setSearchQuery(e.target.value);
+                setShowAllCards(false);
+              }}
+              style={{ minWidth: 180, cursor: 'text' }}
+            />
+            <div style={{ display: 'inline-flex', gap: 4 }}>
+              {(
+                [
+                  ['all', 'All'],
+                  ['unclaimed', 'Unclaimed'],
+                  ['mine', 'My Claims'],
+                ] as const
+              ).map(([key, label]) => (
+                <button
+                  key={key}
+                  type="button"
+                  className={`comment-type-pill ${statusTab === key ? 'active' : ''}`}
+                  onClick={() => {
+                    setStatusTab(key);
+                    setShowAllCards(false);
+                  }}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
             <select
               aria-label="Filter by category"
               className="atlas-pill-btn"
               value={topicFilter}
-              onChange={(e) => setTopicFilter(e.target.value)}
+              onChange={(e) => {
+                setTopicFilter(e.target.value);
+                setShowAllCards(false);
+              }}
               style={{ cursor: 'pointer', fontWeight: 600 }}
             >
-              {categoryOptions.map((cat) => (
-                <option key={cat} value={cat}>
-                  {cat === 'All' ? `All Categories (${getCategoryCount(cat)})` : `${cat} (${getCategoryCount(cat)})`}
-                </option>
-              ))}
+              {categoryOptions
+                .filter((cat) => cat === 'All' || cat === 'Watchlist' || getCategoryCount(cat) > 0)
+                .map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat === 'All'
+                      ? `All Categories (${getCategoryCount(cat)})`
+                      : `${cat} (${getCategoryCount(cat)})`}
+                  </option>
+                ))}
             </select>
             <select
               aria-label="Sort trending tweets"
@@ -384,8 +436,9 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
         </div>
 
         <div className="cards-grid" style={{ padding: 0 }}>
-          {visiblePosts.map((post) => {
+          {(showAllCards ? visiblePosts : visiblePosts.slice(0, 18)).map((post) => {
             const postOwner = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
+            const primaryCat = post.subtopic || post.categories[0] || 'AI';
             return (
               <article
                 key={post.id}
@@ -394,10 +447,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                 onClick={() => onOpenPost(post.id)}
               >
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10, gap: 8 }}>
-                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                    {post.categories.map((c) => (
-                      <span key={c} className="cat-pill">{c}</span>
-                    ))}
+                  <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                    <span className="cat-pill">{primaryCat}</span>
                     <span
                       className={`status-pill ${
                         post.status === 'Replied'
@@ -412,8 +463,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                       {post.status}
                     </span>
                   </div>
-                  <div style={{ fontSize: 12, fontWeight: 700, color: 'var(--coral)', whiteSpace: 'nowrap' }}>
-                    {(post.priority === 'High' || post.source === 'Watchlist') ? 'HIGH PRIORITY · ' : ''}▲ {post.momentum}/m
+                  <div style={{ fontSize: 11.5, fontWeight: 700, color: 'var(--coral)', whiteSpace: 'nowrap' }}>
+                    {post.source === 'Watchlist' ? '★ ' : ''}▲ {post.momentum}/m
                   </div>
                 </div>
 
@@ -422,7 +473,9 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                     {post.initials}
                   </div>
                   <div style={{ minWidth: 0 }}>
-                    <div style={{ fontWeight: 700, fontSize: 13.5 }}>{post.authorName}</div>
+                    <div style={{ fontWeight: 700, fontSize: 13.5, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                      {post.authorName}
+                    </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                       {post.handle} · {post.timeAgo}
                     </div>
@@ -432,14 +485,25 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                     target="_blank"
                     rel="noreferrer"
                     className="btn"
-                    style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: 11.5, textDecoration: 'none' }}
+                    style={{ marginLeft: 'auto', padding: '4px 10px', fontSize: 11.5, textDecoration: 'none', flexShrink: 0 }}
                     onClick={(e) => e.stopPropagation()}
                   >
                     𝕏 Link <ExternalLink size={11} />
                   </a>
                 </div>
 
-                <p style={{ margin: '0 0 14px', fontSize: 13.5, lineHeight: 1.55, flex: 1 }}>
+                <p
+                  style={{
+                    margin: '0 0 14px',
+                    fontSize: 13.5,
+                    lineHeight: 1.5,
+                    flex: 1,
+                    display: '-webkit-box',
+                    WebkitLineClamp: 4,
+                    WebkitBoxOrient: 'vertical',
+                    overflow: 'hidden',
+                  }}
+                >
                   {post.text}
                 </p>
 
@@ -574,6 +638,25 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             );
           })}
         </div>
+
+        {visiblePosts.length === 0 && (
+          <div style={{ padding: 28, textAlign: 'center', color: 'var(--muted)', fontSize: 13 }}>
+            No posts match this filter yet.
+          </div>
+        )}
+
+        {visiblePosts.length > 18 && (
+          <div style={{ display: 'flex', justifyContent: 'center', marginTop: 16 }}>
+            <button
+              type="button"
+              className="btn"
+              onClick={() => setShowAllCards((v) => !v)}
+              style={{ borderRadius: 999, padding: '7px 18px', fontSize: 12.5, fontWeight: 600 }}
+            >
+              {showAllCards ? 'Show fewer posts' : `Show all ${visiblePosts.length} posts`}
+            </button>
+          </div>
+        )}
       </section>
     </div>
   );
