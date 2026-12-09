@@ -272,7 +272,7 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
       if (ageMin > 24 * 60) {
         return null;
       }
-      if (source === 'Keyword Search' && likes < 3 && views < 300) {
+      if (views < MIN_POST_VIEWS) {
         return null;
       }
       const followers = user.public_metrics?.followers_count ?? 0;
@@ -1162,7 +1162,7 @@ export async function fetchRegionalTrends({
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
-  const budgetBefore = getBudgetStatus(rootDir);
+  const budgetBefore = await getBudgetStatusAsync(rootDir);
   if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
     const err = new Error(
       `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
@@ -1262,7 +1262,7 @@ export async function fetchXApiUsage({ days = 30, rootDir = process.cwd() } = {}
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
-  const budgetBefore = getBudgetStatus(rootDir);
+  const budgetBefore = await getBudgetStatusAsync(rootDir);
   if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
     const err = new Error(
       `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
@@ -1336,6 +1336,7 @@ function maxTweetId(a, b) {
   }
 }
 
+export const MIN_POST_VIEWS = 3000;
 export const DAILY_BUDGET_USD = 100;
 export const TWO_DAY_BUDGET_USD = 200;
 const READ_COST_USD = 0.005;
@@ -1346,16 +1347,7 @@ function getDailySpendPath(rootDir = process.cwd()) {
   return path.join(getRuntimeDataDir(rootDir), 'daily-spend.json');
 }
 
-export function getBudgetStatus(rootDir = process.cwd()) {
-  const spendPath = getDailySpendPath(rootDir);
-  let byDate = {};
-  if (fs.existsSync(spendPath)) {
-    try {
-      byDate = JSON.parse(fs.readFileSync(spendPath, 'utf8')) || {};
-    } catch {
-      byDate = {};
-    }
-  }
+function summarizeByDateBudget(byDate = {}) {
   const todayKey = new Date().toISOString().slice(0, 10);
   const yesterdayKey = new Date(Date.now() - 86_400_000).toISOString().slice(0, 10);
   const todaySpendUsd = Number((byDate[todayKey]?.spendUsd || 0).toFixed(3));
@@ -1375,28 +1367,78 @@ export function getBudgetStatus(rootDir = process.cwd()) {
   };
 }
 
-function recordDailySpend(reads, rootDir = process.cwd()) {
+function readLocalDailySpend(rootDir = process.cwd()) {
   const spendPath = getDailySpendPath(rootDir);
-  let byDate = {};
-  if (fs.existsSync(spendPath)) {
-    try {
-      byDate = JSON.parse(fs.readFileSync(spendPath, 'utf8')) || {};
-    } catch {
-      byDate = {};
-    }
+  if (!fs.existsSync(spendPath)) return {};
+  try {
+    return JSON.parse(fs.readFileSync(spendPath, 'utf8')) || {};
+  } catch {
+    return {};
   }
-  const todayKey = new Date().toISOString().slice(0, 10);
-  const prev = byDate[todayKey] || { reads: 0, spendUsd: 0 };
-  const nextReads = prev.reads + reads;
+}
+
+export function getBudgetStatus(rootDir = process.cwd()) {
+  return summarizeByDateBudget(readLocalDailySpend(rootDir));
+}
+
+export async function getBudgetStatusAsync(rootDir = process.cwd()) {
+  const local = readLocalDailySpend(rootDir);
+  let merged = { ...local };
+  try {
+    if (await isSupabaseReady(rootDir)) {
+      const rows = await sbRequest('echo_kv_state?key=eq.daily_spend_ledger&select=value', { rootDir });
+      const remote = (Array.isArray(rows) && rows[0]?.value) || {};
+      for (const [dateKey, entry] of Object.entries(remote)) {
+        const localReads = Number(merged[dateKey]?.reads || 0);
+        const remoteReads = Number(entry?.reads || 0);
+        if (remoteReads > localReads) {
+          merged[dateKey] = {
+            reads: remoteReads,
+            spendUsd: Number((remoteReads * READ_COST_USD).toFixed(3)),
+          };
+        }
+      }
+    }
+  } catch {
+    // non-fatal
+  }
+  return summarizeByDateBudget(merged);
+}
+
+async function recordDailySpendAsync(reads, rootDir = process.cwd()) {
+  const spendPath = getDailySpendPath(rootDir);
+  const current = await getBudgetStatusAsync(rootDir);
+  const byDate = readLocalDailySpend(rootDir);
+  const todayKey = current.todayKey;
+  const baseReads = Math.max(Number(byDate[todayKey]?.reads || 0), Number(current.todayReads || 0));
+  const nextReads = baseReads + reads;
   const nextSpend = Number((nextReads * READ_COST_USD).toFixed(3));
   byDate[todayKey] = { reads: nextReads, spendUsd: nextSpend };
 
-  // Keep only last 14 days
   const keys = Object.keys(byDate).sort().slice(-14);
   const trimmed = Object.fromEntries(keys.map((k) => [k, byDate[k]]));
   fs.mkdirSync(path.dirname(spendPath), { recursive: true });
   fs.writeFileSync(spendPath, JSON.stringify(trimmed, null, 2), 'utf8');
-  return getBudgetStatus(rootDir);
+
+  try {
+    if (await isSupabaseReady(rootDir)) {
+      await sbRequest('echo_kv_state?on_conflict=key', {
+        method: 'POST',
+        prefer: 'resolution=merge-duplicates',
+        body: [
+          {
+            key: 'daily_spend_ledger',
+            value: trimmed,
+            updated_at: new Date().toISOString(),
+          },
+        ],
+        rootDir,
+      });
+    }
+  } catch {
+    // non-fatal
+  }
+  return summarizeByDateBudget(trimmed);
 }
 
 export async function fetchViralPosts({
@@ -1416,7 +1458,7 @@ export async function fetchViralPosts({
     throw new Error('X_API_BEARER_TOKEN is not configured in .env');
   }
 
-  const budgetBefore = getBudgetStatus(rootDir);
+  const budgetBefore = await getBudgetStatusAsync(rootDir);
   if (budgetBefore.todaySpendUsd >= DAILY_BUDGET_USD) {
     const err = new Error(
       `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
@@ -1563,10 +1605,25 @@ export async function fetchViralPosts({
       ]
     : [TOPIC_QUERIES[topic] || TOPIC_QUERIES.All];
 
+  const remainingBudgetReads = Math.floor(
+    Math.min(budgetBefore.remainingTodayUsd, budgetBefore.remainingTwoDayUsd) / READ_COST_USD
+  );
+  if (remainingBudgetReads < 10) {
+    const err = new Error(
+      `Daily $${DAILY_BUDGET_USD} budget cap reached ($${budgetBefore.todaySpendUsd.toFixed(2)} used today). Fetching paused until tomorrow UTC.`
+    );
+    err.status = 429;
+    throw err;
+  }
+
   const perQueryMax =
     topic === 'All' && !trimmedQ
-      ? Math.min(50, Math.max(20, Number(maxResults) || 25))
-      : Math.min(100, Math.max(30, Number(maxResults) || 50));
+      ? Math.min(100, Math.max(20, Number(maxResults) || 100))
+      : Math.min(100, Math.max(30, Number(maxResults) || 100));
+  const safePerQueryMax = Math.max(
+    10,
+    Math.min(perQueryMax, Math.floor(remainingBudgetReads / Math.max(1, keywordQueries.length)))
+  );
 
   const kwResponses = await Promise.all(
     keywordQueries.map((q) => {
@@ -1574,7 +1631,7 @@ export async function fetchViralPosts({
       return runXSearch({
         bearerToken,
         searchQuery: q,
-        maxResults: perQueryMax,
+        maxResults: safePerQueryMax,
         sortOrder: 'relevancy',
         sinceId: keywordSinceId,
       });
@@ -1607,7 +1664,7 @@ export async function fetchViralPosts({
   });
 
   const durationMs = Date.now() - startedAt;
-  const budgetAfter = recordDailySpend(totalReadCount, rootDir);
+  const budgetAfter = await recordDailySpendAsync(totalReadCount, rootDir);
 
   return {
     posts: allPosts,

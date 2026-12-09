@@ -109,7 +109,8 @@ const DUMMY_TWEET_IDS = [
 
 function isRealPost(p: TweetPost): boolean {
   const url = String(p?.tweetUrl || '');
-  return !DUMMY_TWEET_IDS.some((id) => url.includes(id));
+  if (DUMMY_TWEET_IDS.some((id) => url.includes(id))) return false;
+  return (p?.views ?? 0) >= 3000;
 }
 
 export function App() {
@@ -891,7 +892,7 @@ export function App() {
       const { posts: livePosts, meta } = await fetchLiveViralPosts({
         topic: targetTopic,
         query: effectiveQuery,
-        maxResults: 30,
+        maxResults: 100,
         existingUrls: posts.map((p) => p.tweetUrl),
         watchlistHandles: enabledHandles,
         includeWatchlist: true,
