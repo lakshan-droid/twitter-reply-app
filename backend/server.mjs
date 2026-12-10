@@ -1,4 +1,8 @@
 import http from 'node:http';
+import { pathToFileURL } from 'node:url';
+import { handleEngineRequest, workerStatus } from './engine/routes.mjs';
+import { upsertFetchedPosts } from './engine/posts.mjs';
+import { watchHandlesForApp } from './engine/watchlists.mjs';
 import {
   authenticateRequest,
   checkRateLimit,
@@ -84,6 +88,23 @@ export async function handleXApiRequest(req, res) {
   }
 
   const url = new URL(req.url || '/', 'http://localhost');
+
+  // ---- engine (viral scoring, watchlists & stars, news, learning, Claude suggestions) ----
+  if (url.pathname.startsWith('/api/engine/')) {
+    const ip = getClientIp(req);
+    const limit = checkRateLimit(`engine:${ip}`, 300, 60_000);
+    if (!limit.allowed) {
+      sendJson(res, 429, { error: `Rate limit exceeded. Retry in ${limit.retryAfterSec}s.` });
+      return true;
+    }
+    const sessionUser = authenticateRequest(req);
+    if (!sessionUser) {
+      sendJson(res, 401, { error: 'Authentication required.' });
+      return true;
+    }
+    await handleEngineRequest(req, res, { user: sessionUser, url, readJsonBody, sendJson, ip });
+    return true;
+  }
 
   if (url.pathname.startsWith('/api/workspace/') || url.pathname.startsWith('/api/migrate/')) {
     const sessionUser = authenticateRequest(req);
@@ -185,8 +206,20 @@ export async function handleXApiRequest(req, res) {
       const query = body.query || url.searchParams.get('query') || '';
       const maxResults = body.maxResults || url.searchParams.get('maxResults') || 15;
       const existingUrls = Array.isArray(body.existingUrls) ? body.existingUrls : [];
-      const watchlistHandles = Array.isArray(body.watchlistHandles) ? body.watchlistHandles : undefined;
-      const includeWatchlist = body.includeWatchlist !== undefined ? Boolean(body.includeWatchlist) : true;
+      // The engine's watchlist (lists + stars) is the source of truth for watched accounts.
+      let watchlistHandles = Array.isArray(body.watchlistHandles) ? body.watchlistHandles : undefined;
+      let watcherRunning = false;
+      try {
+        const engineHandles = await watchHandlesForApp();
+        if (engineHandles.length) watchlistHandles = engineHandles;
+        watcherRunning = (await workerStatus()).alive;
+      } catch {
+        // engine database not reachable: keep the app's own behaviour
+      }
+      // While the engine worker runs, it already checks every watched account (every 2-15 min);
+      // reading them again here would pay twice for the same posts.
+      const includeWatchlist =
+        !watcherRunning && (body.includeWatchlist !== undefined ? Boolean(body.includeWatchlist) : true);
       const watchlistSinceId = body.watchlistSinceId || '';
       const keywordSinceId = body.keywordSinceId || '';
 
@@ -200,7 +233,13 @@ export async function handleXApiRequest(req, res) {
         watchlistSinceId,
         keywordSinceId,
       });
-      sendJson(res, 200, result);
+      // Let the engine score and learn from what the app fetched (no extra X reads).
+      try {
+        if (Array.isArray(result?.posts) && result.posts.length) await upsertFetchedPosts(result.posts);
+      } catch (engineErr) {
+        console.error('[engine] could not store fetched posts:', engineErr?.message || engineErr);
+      }
+      sendJson(res, 200, { ...result, meta: { ...(result?.meta || {}), watcherRunning } });
     } catch (err) {
       const status = typeof err?.status === 'number' ? err.status : 500;
       sendJson(res, status, {
@@ -357,7 +396,8 @@ export async function handleXApiRequest(req, res) {
   return false;
 }
 
-const isMain = import.meta.url === `file://${process.argv[1]}`;
+// Works on Windows too (argv[1] is a C:\ path there, not a file:// URL).
+const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
   const server = http.createServer(async (req, res) => {
     const handled = await handleXApiRequest(req, res);

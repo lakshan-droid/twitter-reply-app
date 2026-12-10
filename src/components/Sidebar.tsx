@@ -3,7 +3,9 @@ import {
   CheckCircle2,
   CheckSquare,
   DollarSign,
+  Brain,
   Eye,
+  Newspaper,
   FileEdit,
   Flame,
   Globe,
@@ -51,7 +53,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
       badge: postedCount || undefined,
     },
     { id: 'My Drafts', label: 'My Drafts', icon: <FileEdit size={17} /> },
-    { id: 'Watchlist', label: 'Watchlist', icon: <Eye size={17} /> },
+    { id: 'News Signals', label: 'News Signals', icon: <Newspaper size={17} /> },
+    { id: 'Engine Insights', label: 'Engine Insights', icon: <Brain size={17} /> },
+    { id: 'Watchlist', label: 'Watchlist & Stars', icon: <Eye size={17} /> },
     { id: 'Accounts & Team', label: 'Accounts & Team', icon: <Users size={17} /> },
     ...(actor.role === 'Admin'
       ? [{ id: 'API Cost' as NavPage, label: 'API Cost & Limits', icon: <DollarSign size={17} /> }]

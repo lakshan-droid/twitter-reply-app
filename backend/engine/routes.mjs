@@ -1,0 +1,205 @@
+// /api/engine/* — the engine's API. Every route needs a signed-in user.
+//
+// The app keeps its own posts and workflow; it calls GET /api/engine/sync every
+// few seconds for the engine overlay (viral chance, reasons, Claude suggestions,
+// stars, fresh numbers) and for new posts the engine found. None of these routes
+// read from X except "search X for a story" and "read sources now".
+import { listAudit, writeAudit } from './audit.mjs';
+import { getBudgetHistory, getBudgetStatus } from './budget.mjs';
+import { getDb, getState } from './db.mjs';
+import { ensurePostFromApp, getPostRowByX, listOverlay, overlayFields } from './posts.mjs';
+import { getSettings, updateSettings } from './settings.mjs';
+import { getInsights, runDailyLearning } from './learning/daily.mjs';
+import { rescoreRecent } from './learning/scoring.mjs';
+import { addSource, getSourceRow, listSources, pollSource, removeSource, updateSource } from './news/sources.mjs';
+import { clusterNewItems, crossCheckX, dismissStory, listStories, refreshStoryHeat } from './news/stories.mjs';
+import { runNewsCycle } from './news/cycle.mjs';
+import { aiProviderInfo, aiUsageToday, requestSuggestions } from './ai/replies.mjs';
+import {
+  addAccount,
+  createWatchlist,
+  deleteWatchlist,
+  ensureSeedData,
+  getAccount,
+  listWatchlists,
+  removeAccount,
+  updateAccount,
+  updateWatchlist,
+  watchHandlesForApp,
+} from './watchlists.mjs';
+
+function adminOnly(user) {
+  if (user.role !== 'Admin') {
+    const err = new Error('Only Admins can do this.');
+    err.status = 403;
+    throw err;
+  }
+}
+
+/** Is the worker running? (Its heartbeat lives in the shared database, so this works from Vercel too.) */
+export async function workerStatus(rootDir = process.cwd()) {
+  const hb = await getState(await getDb(rootDir), 'worker:heartbeat', null);
+  const alive = Boolean(hb?.at && Date.now() - new Date(hb.at).getTime() < 90_000);
+  return { alive, lastHeartbeat: hb?.at || null, pid: hb?.pid || null, host: hb?.host || null, jobs: hb?.jobs || [] };
+}
+
+async function syncPayload(rootDir) {
+  const settings = await getSettings(rootDir);
+  const { overlay, newPosts } = await listOverlay({ hours: 48, threshold: Math.min(0.3, settings.viralThreshold) }, rootDir);
+  return {
+    overlay,
+    newPosts,
+    budget: await getBudgetStatus(rootDir),
+    settings,
+    worker: await workerStatus(rootDir),
+    ai: { ...(await aiProviderInfo(rootDir)), usage: await aiUsageToday(rootDir) },
+    serverTime: Date.now(),
+  };
+}
+
+export async function handleEngineRequest(req, res, { user, url, readJsonBody, sendJson, ip, rootDir = process.cwd() }) {
+  const p = url.pathname;
+  const m = req.method;
+
+  try {
+    await ensureSeedData(rootDir);
+
+    // ---- sync / status ----
+    if (p === '/api/engine/sync' && m === 'GET') return sendJson(res, 200, await syncPayload(rootDir));
+    if (p === '/api/engine/status' && m === 'GET') {
+      return sendJson(res, 200, { budget: await getBudgetStatus(rootDir), worker: await workerStatus(rootDir) });
+    }
+    if (p === '/api/engine/watch-handles' && m === 'GET') {
+      return sendJson(res, 200, { handles: await watchHandlesForApp(rootDir) });
+    }
+
+    // ---- budget & settings ----
+    if (p === '/api/engine/budget' && m === 'GET') {
+      const days = Math.min(90, Math.max(1, Number(url.searchParams.get('days')) || 30));
+      return sendJson(res, 200, { today: await getBudgetStatus(rootDir), history: await getBudgetHistory(days, rootDir) });
+    }
+    if (p === '/api/engine/settings' && m === 'GET') return sendJson(res, 200, { settings: await getSettings(rootDir) });
+    if (p === '/api/engine/settings' && m === 'PATCH') {
+      adminOnly(user);
+      const { settings, changed } = await updateSettings(await readJsonBody(req), rootDir);
+      if (changed.includes('viralThreshold')) await rescoreRecent(6, rootDir);
+      if (changed.some((k) => k !== 'brandVoice')) await writeAudit({ actor: user, action: `Updated engine settings: ${changed.join(', ')}`, ip }, rootDir);
+      return sendJson(res, 200, { settings, budget: await getBudgetStatus(rootDir) });
+    }
+
+    // ---- learning ----
+    if (p === '/api/engine/insights' && m === 'GET') return sendJson(res, 200, await getInsights(rootDir));
+    if (p === '/api/engine/learning/run' && m === 'POST') {
+      adminOnly(user);
+      const result = await runDailyLearning({ force: true, actor: user }, rootDir);
+      return sendJson(res, 200, { summary: result.summary, insights: await getInsights(rootDir) });
+    }
+
+    // ---- Claude reply suggestions ----
+    if (p === '/api/engine/posts/suggestions' && m === 'POST') {
+      // Any team member can ask; the daily cap applies. The app sends the post it has.
+      const body = await readJsonBody(req);
+      const row = await ensurePostFromApp(body.post || {}, rootDir);
+      const { queued } = await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
+      const fresh = await getPostRowByX(row.x_post_id, rootDir);
+      return sendJson(res, 200, { xPostId: row.x_post_id, queued, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
+    }
+
+    // ---- outside news ----
+    if (p === '/api/engine/news' && m === 'GET') {
+      const hours = Math.min(168, Math.max(1, Number(url.searchParams.get('hours')) || 48));
+      return sendJson(res, 200, { stories: await listStories({ hours }, rootDir), sources: await listSources(rootDir) });
+    }
+    if (p === '/api/engine/news/refresh' && m === 'POST') {
+      const result = await runNewsCycle(rootDir);
+      return sendJson(res, 200, { result, stories: await listStories({}, rootDir), sources: await listSources(rootDir) });
+    }
+    if (p === '/api/engine/news/sources' && m === 'POST') {
+      adminOnly(user);
+      const id = await addSource(await readJsonBody(req), rootDir);
+      const src = await getSourceRow(id, rootDir);
+      await pollSource(src, rootDir); // first look right away (records what is there)
+      await writeAudit({ actor: user, action: 'Added news source', target: src.name, ip }, rootDir);
+      return sendJson(res, 201, { sources: await listSources(rootDir) });
+    }
+    const srcMatch = p.match(/^\/api\/engine\/news\/sources\/(\d+)$/);
+    if (srcMatch && m === 'PATCH') {
+      adminOnly(user);
+      await updateSource(srcMatch[1], await readJsonBody(req), rootDir);
+      return sendJson(res, 200, { sources: await listSources(rootDir) });
+    }
+    if (srcMatch && m === 'DELETE') {
+      adminOnly(user);
+      const s = await removeSource(srcMatch[1], rootDir);
+      await writeAudit({ actor: user, action: 'Removed news source', target: s.name, ip }, rootDir);
+      return sendJson(res, 200, { sources: await listSources(rootDir) });
+    }
+    const storyMatch = p.match(/^\/api\/engine\/news\/stories\/(\d+)\/(xcheck|dismiss)$/);
+    if (storyMatch && m === 'POST') {
+      if (storyMatch[2] === 'dismiss') {
+        await dismissStory(storyMatch[1], rootDir);
+      } else {
+        const r = await crossCheckX({ storyId: storyMatch[1], userId: user.id }, rootDir);
+        if (r.reason) return sendJson(res, 400, { error: `Cannot search X: ${r.reason}` });
+        if (r.checked === 0) return sendJson(res, 429, { error: 'Discovery read budget is used up for today, or the story has too few keywords.' });
+        await clusterNewItems(rootDir);
+        await refreshStoryHeat(rootDir);
+      }
+      return sendJson(res, 200, { stories: await listStories({}, rootDir) });
+    }
+
+    // ---- audit ----
+    if (p === '/api/engine/audit' && m === 'GET') {
+      return sendJson(res, 200, { audit: await listAudit(Number(url.searchParams.get('limit')) || 200, rootDir) });
+    }
+
+    // ---- watchlists & stars ----
+    if (p === '/api/engine/watchlists' && m === 'GET') return sendJson(res, 200, await listWatchlists(rootDir));
+    if (p === '/api/engine/watchlists' && m === 'POST') {
+      const body = await readJsonBody(req);
+      const id = await createWatchlist(body, user, rootDir);
+      await writeAudit({ actor: user, action: 'Created watchlist', target: String(body.name || '').trim(), ip }, rootDir);
+      return sendJson(res, 201, { id, ...(await listWatchlists(rootDir)) });
+    }
+    const listMatch = p.match(/^\/api\/engine\/watchlists\/(\d+)$/);
+    if (listMatch && m === 'PATCH') {
+      const body = await readJsonBody(req);
+      const before = await updateWatchlist(listMatch[1], body, rootDir);
+      if (typeof body.enabled === 'boolean' && Boolean(Number(before.enabled)) !== body.enabled) {
+        await writeAudit({ actor: user, action: body.enabled ? 'Resumed watchlist' : 'Paused watchlist', target: before.name, ip }, rootDir);
+      }
+      return sendJson(res, 200, await listWatchlists(rootDir));
+    }
+    if (listMatch && m === 'DELETE') {
+      const row = await deleteWatchlist(listMatch[1], rootDir);
+      await writeAudit({ actor: user, action: 'Deleted watchlist (accounts kept as Unsorted)', target: row.name, ip }, rootDir);
+      return sendJson(res, 200, await listWatchlists(rootDir));
+    }
+    if (p === '/api/engine/accounts' && m === 'POST') {
+      const id = await addAccount(await readJsonBody(req), user, rootDir);
+      const acc = await getAccount(id, rootDir);
+      await writeAudit({ actor: user, action: acc?.starred ? 'Added & starred account' : 'Added account to watchlist', target: acc?.handle || '', ip }, rootDir);
+      return sendJson(res, 201, { account: acc, ...(await listWatchlists(rootDir)) });
+    }
+    const accMatch = p.match(/^\/api\/engine\/accounts\/(\d+)$/);
+    if (accMatch && m === 'PATCH') {
+      const body = await readJsonBody(req);
+      const { before, after } = await updateAccount(accMatch[1], body, rootDir);
+      if (typeof body.starred === 'boolean' && Boolean(Number(before.starred)) !== body.starred) {
+        await writeAudit({ actor: user, action: body.starred ? 'Starred account' : 'Unstarred account', target: after.handle, ip }, rootDir);
+      }
+      return sendJson(res, 200, { account: after, ...(await listWatchlists(rootDir)) });
+    }
+    if (accMatch && m === 'DELETE') {
+      const row = await removeAccount(accMatch[1], rootDir);
+      await writeAudit({ actor: user, action: 'Removed account from watchlist', target: `@${row.handle}`, ip }, rootDir);
+      return sendJson(res, 200, await listWatchlists(rootDir));
+    }
+
+    return sendJson(res, 404, { error: 'Not found' });
+  } catch (err) {
+    const status = typeof err?.status === 'number' ? err.status : 500;
+    if (status >= 500) console.error('[engine]', err);
+    return sendJson(res, status, { error: err?.message || 'Engine request failed', ...(err?.code ? { code: err.code } : {}) });
+  }
+}

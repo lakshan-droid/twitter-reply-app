@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Bell, Check, LogOut, Moon, Search, Sparkles, Sun } from 'lucide-react';
 import {
   CONNECTED_ACCOUNTS,
@@ -55,6 +55,11 @@ import { WatchlistView } from './components/WatchlistView';
 import { AdminCostAuditView } from './components/AdminCostAuditView';
 import { ModalDialog } from './components/ModalDialog';
 import { AuthScreen } from './components/AuthScreen';
+import { EngineBudgetCard } from './components/EngineBudgetCard';
+import { EngineInsightsView } from './components/EngineInsightsView';
+import { NewsSignalsView } from './components/NewsSignalsView';
+import { AiStatus, applyEngineSync, engine, EngineSync, WatchlistsResponse } from './utils/engineClient';
+import { EngineAccount, EngineWatchlist } from './types';
 
 const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   Overview: {
@@ -82,8 +87,16 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
     subtitle: 'Posts you have claimed, drafted, or submitted for approval.',
   },
   Watchlist: {
-    title: 'Watchlist Manager',
-    subtitle: 'Monitored founders, crypto leaders, and AI researchers.',
+    title: 'Watchlists & Starred Accounts',
+    subtitle: 'Accounts the engine watches; starred ones are checked every 2 minutes.',
+  },
+  'News Signals': {
+    title: 'News Signals',
+    subtitle: 'Official statements, news sites and communities, grouped into stories and checked against X.',
+  },
+  'Engine Insights': {
+    title: 'Engine Insights',
+    subtitle: 'What the engine learned, how accurate it is getting, and what is rising today.',
   },
   'Accounts & Team': {
     title: 'Team Members & Connected Accounts',
@@ -113,7 +126,8 @@ function isRealPost(p: TweetPost): boolean {
   const url = String(p?.tweetUrl || '');
   if (DUMMY_TWEET_IDS.some((id) => url.includes(id))) return false;
   if (EXCLUDED_HANDLES.has(String(p?.handle || '').toLowerCase())) return false;
-  return (p?.views ?? 0) >= 3000;
+  // Posts the engine tracks may be brand new (few views yet) — that is the point of being early.
+  return (p?.views ?? 0) >= 3000 || Boolean(p?.engineTracked);
 }
 
 export function App() {
@@ -178,7 +192,7 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [selectedTopic, setSelectedTopic] = useState<string>('All');
-  const [sortBy, setSortBy] = useState<SortOption>('Relevance');
+  const [sortBy, setSortBy] = useState<SortOption>('Viral chance');
 
   const [selectedRowIds, setSelectedRowIds] = useState<Set<number>>(new Set());
   const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
@@ -244,6 +258,12 @@ export function App() {
   const [storageMode, setStorageMode] = useState<'local' | 'supabase'>('local');
   const [workspaceHydrated, setWorkspaceHydrated] = useState(false);
   const [nowMs, setNowMs] = useState<number>(() => Date.now());
+  // ---- engine ----
+  const [engineSync, setEngineSync] = useState<Omit<EngineSync, 'overlay' | 'newPosts'> | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatus | null>(null);
+  const [engineLists, setEngineLists] = useState<EngineWatchlist[]>([]);
+  const [engineAccounts, setEngineAccounts] = useState<EngineAccount[]>([]);
+  const [generatingIds, setGeneratingIds] = useState<Set<number>>(new Set());
 
   const actor = teamMembers.find((m) => m.id === actorId) || teamMembers[0];
   const availableAccounts = useMemo(() => {
@@ -264,6 +284,34 @@ export function App() {
     }));
   }, [xAccountStatus?.connectedAccounts, teamMembers, posts]);
   const notify = (msg: string) => setToast(msg);
+  const viralThreshold = engineSync?.settings.viralThreshold ?? 0.5;
+
+  // Engine overlay: viral chance + reasons, Claude suggestions, stars, fresh numbers,
+  // and new posts the engine found. Cheap (no X reads); every 15 seconds.
+  const refreshEngine = useCallback(async () => {
+    try {
+      const sync = await engine.sync();
+      const { overlay, newPosts, ...rest } = sync;
+      setEngineSync(rest);
+      setAiStatus(sync.ai);
+      setPosts((prev) => applyEngineSync(prev, { overlay, newPosts }));
+    } catch {
+      // engine not reachable: the app keeps working without it
+    }
+  }, []);
+
+  const applyWatchlists = useCallback((data: WatchlistsResponse) => {
+    setEngineLists(data.lists);
+    setEngineAccounts(data.accounts);
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    void refreshEngine();
+    engine.watchlists().then(applyWatchlists).catch(() => {});
+    const t = setInterval(() => void refreshEngine(), 15_000);
+    return () => clearInterval(t);
+  }, [isAuthenticated, refreshEngine, applyWatchlists]);
 
   useEffect(() => {
     try {
@@ -582,6 +630,8 @@ export function App() {
     return posts
       .filter((p) => {
         if (activePage === 'My Drafts' && p.ownerId !== actorId) return false;
+        if (statusFilter === 'Likely viral' && ((p.viralChance ?? 0) < viralThreshold || p.status === 'Replied'))
+          return false;
         if (statusFilter === 'Unclaimed' && p.status !== 'New') return false;
         if (
           statusFilter === 'In progress' &&
@@ -606,6 +656,10 @@ export function App() {
         return true;
       })
       .sort((a, b) => {
+        if (sortBy === 'Viral chance') {
+          const d = (b.viralChance ?? -1) - (a.viralChance ?? -1);
+          return d !== 0 ? d : a.ageMin - b.ageMin;
+        }
         if (sortBy === 'Relevance') {
           const aPri = a.priority === 'High' || a.source === 'Watchlist' ? 1 : 0;
           const bPri = b.priority === 'High' || b.source === 'Watchlist' ? 1 : 0;
@@ -617,7 +671,42 @@ export function App() {
         if (sortBy === 'Fastest growing') return b.momentum - a.momentum;
         return a.ageMin - b.ageMin;
       });
-  }, [posts, activePage, actorId, statusFilter, selectedTopic, sortBy]);
+  }, [posts, activePage, actorId, statusFilter, selectedTopic, sortBy, viralThreshold]);
+
+  // First time a post is opened without suggestions, ask Claude once (if the engine can).
+  useEffect(() => {
+    if (!drawerPostId || !aiStatus || (!aiStatus.configured && !aiStatus.queued)) return;
+    const p = posts.find((x) => x.id === drawerPostId);
+    if (!p || p.status === 'Replied' || p.aiGeneratedAt || p.aiStatus === 'working' || p.aiStatus === 'error') return;
+    if ((p.aiSuggestions || []).length > 0 || generatingIds.has(p.id)) return;
+    if (!p.xPostId && !/status\/\d+/.test(p.tweetUrl || '')) return;
+    void handleGenerateSuggestions(p, true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [drawerPostId, aiStatus?.configured, aiStatus?.queued]);
+
+  /** Ask Claude for reply suggestions (drawer button, or automatically on first open). */
+  const handleGenerateSuggestions = useCallback(
+    async (post: TweetPost, silent = false) => {
+      setGeneratingIds((prev) => new Set(prev).add(post.id));
+      try {
+        const res = await engine.suggest(post, adminSettings.brandVoice);
+        setPosts((prev) =>
+          prev.map((p) => (p.id === post.id ? { ...p, ...res.overlay, aiSuggestions: res.overlay.aiSuggestions ?? p.aiSuggestions, engineTracked: true } : p))
+        );
+        setAiStatus((prev) => (prev ? { ...prev, usage: res.ai.usage } : prev));
+        if (!silent) notify(res.queued ? 'Asked the engine worker to write suggestions — they appear here in a few seconds' : 'New reply suggestions from Claude');
+      } catch (err) {
+        notify(err instanceof Error ? err.message : 'Could not get suggestions');
+      } finally {
+        setGeneratingIds((prev) => {
+          const next = new Set(prev);
+          next.delete(post.id);
+          return next;
+        });
+      }
+    },
+    [adminSettings.brandVoice]
+  );
 
   const drawerPost = useMemo(
     () => posts.find((p) => p.id === drawerPostId) || null,
@@ -831,19 +920,18 @@ export function App() {
         newUrl.trim() || `https://x.com/${cleanHandle.slice(1)}/status/${Date.now()}`,
       timeAgo: 'Just now',
       timestampLabel: formatNowTime(),
-      likes: 410,
-      reposts: 58,
-      replies: 32,
-      views: 19400,
-      score: 91,
-      momentum: 310,
+      // Real numbers are unknown for a pasted link; the engine fills them in once it reads the post.
+      xPostId: (newUrl.match(/status\/(\d+)/) || [])[1],
+      likes: 0,
+      reposts: 0,
+      replies: 0,
+      views: 0,
+      momentum: 0,
       ageMin: 1,
       why: `Manually added by ${actor.name} for team evaluation.`,
-      aiSuggestions: [
-        'Great point—shipping fast with strict automated checks is the sweet spot.',
-        'We saw the same pattern in production: deterministic guardrails beat prompt-only fixes.',
-        'Curious how your team is measuring latency across those workflows.',
-      ],
+      // Written by Claude when the post is opened (engine), not templates.
+      aiSuggestions: [],
+      engineTracked: true,
       status: 'New',
       ownerId: null,
       eligibleForApi: false,
@@ -1363,6 +1451,7 @@ export function App() {
             onChangeTopic={setSelectedTopic}
             sortBy={sortBy}
             onChangeSort={setSortBy}
+            viralThreshold={viralThreshold}
             selectedRowIds={selectedRowIds}
             onToggleRowCheck={(id) =>
               setSelectedRowIds((prev) => {
@@ -1441,29 +1530,54 @@ export function App() {
         )}
 
         {activePage === 'Watchlist' && (
-          <WatchlistView
-            watchlist={watchlist}
-            onAddAccount={(acc) => {
-              setWatchlist((prev) => [
-                {
-                  ...acc,
-                  id: `w-${Date.now()}`,
-                  lastChecked: 'Just now',
-                  postsToday: 0,
-                  enabled: true,
-                },
-                ...prev,
-              ]);
-              notify(`Added ${acc.handle} to watchlist`);
+          <WatchlistView lists={engineLists} accounts={engineAccounts} onChanged={applyWatchlists} onNotify={notify} />
+        )}
+
+        {activePage === 'News Signals' && (
+          <NewsSignalsView
+            posts={posts}
+            isAdmin={actor.role === 'Admin'}
+            onOpenPost={(id) => setDrawerPostId(id)}
+            onNotify={notify}
+            onPostsChanged={() => void refreshEngine()}
+          />
+        )}
+
+        {activePage === 'Engine Insights' && (
+          <EngineInsightsView
+            posts={posts}
+            isAdmin={actor.role === 'Admin'}
+            viralThreshold={viralThreshold}
+            onOpenPost={(id) => setDrawerPostId(id)}
+            onSaveThreshold={(t) => {
+              engine
+                .updateSettings({ viralThreshold: t })
+                .then(() => {
+                  notify(`Posts at ${Math.round(t * 100)}%+ are now flagged as likely viral`);
+                  void refreshEngine();
+                })
+                .catch((err) => notify(err instanceof Error ? err.message : 'Failed to save threshold'));
             }}
-            onToggleAccount={(id) =>
-              setWatchlist((prev) =>
-                prev.map((w) => (w.id === id ? { ...w, enabled: !w.enabled } : w))
-              )
-            }
-            onRemoveAccount={(id) =>
-              setWatchlist((prev) => prev.filter((w) => w.id !== id))
-            }
+            onNotify={notify}
+            onLearned={() => void refreshEngine()}
+          />
+        )}
+
+        {activePage === 'API Cost' && (
+          <EngineBudgetCard
+            budget={engineSync?.budget ?? null}
+            settings={engineSync?.settings ?? null}
+            worker={engineSync?.worker ?? null}
+            isAdmin={actor.role === 'Admin'}
+            onSaveCap={(dailyReadCap) => {
+              engine
+                .updateSettings({ dailyReadCap })
+                .then(() => {
+                  notify(`Engine daily read cap set to ${dailyReadCap.toLocaleString()} reads`);
+                  void refreshEngine();
+                })
+                .catch((err) => notify(err instanceof Error ? err.message : 'Failed to save cap'));
+            }}
           />
         )}
 
@@ -1555,6 +1669,12 @@ export function App() {
         onSubmitForApproval={handleSubmitForApproval}
         onApproveAndPost={handleApproveAndPost}
         onRejectDraft={handleRejectDraft}
+        ai={aiStatus}
+        generatingSuggestions={drawerPost ? generatingIds.has(drawerPost.id) : false}
+        onGenerateSuggestions={(id: number) => {
+          const p = posts.find((x) => x.id === id);
+          if (p) void handleGenerateSuggestions(p);
+        }}
       />
 
       {/* ⌘K Command Palette */}
