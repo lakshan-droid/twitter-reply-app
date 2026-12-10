@@ -124,6 +124,10 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
   };
 
   const model = data?.model;
+  const ablation = model?.metrics.ablation as {
+    withNew?: { auc?: number | null; earlyCatchRate?: number | null };
+    withoutNew?: { auc?: number | null; earlyCatchRate?: number | null };
+  } | undefined;
   const learned = model && model.kind !== 'heuristic';
   const latestAcc = data?.learningCurve.length ? data.learningCurve[data.learningCurve.length - 1].accuracy : null;
   const rows: PatternRow[] = data?.latest?.patterns?.dimensions?.[dimension] || [];
@@ -170,6 +174,15 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {ablation && (
+        <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
+          New signals (spike + Hawkes): ranking accuracy {ablation.withNew?.auc?.toFixed(3) ?? '—'} with vs {ablation.withoutNew?.auc?.toFixed(3) ?? '—'} without
+          {(ablation.withNew?.earlyCatchRate != null || ablation.withoutNew?.earlyCatchRate != null) && (
+            <>; caught within 30 min: {pct(ablation.withNew?.earlyCatchRate)} with vs {pct(ablation.withoutNew?.earlyCatchRate)} without</>
+          )}
+        </div>
+      )}
 
       <div className="bento-2col">
         {/* Radar */}

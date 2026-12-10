@@ -5,6 +5,7 @@
 // hand-tuned starting model, so predictions work from day one and get better as
 // data comes in.
 import { FEATURE_LABELS, FEATURE_NAMES } from './features.mjs';
+import { applyCalibration } from './calibration.mjs';
 
 export const MIN_SAMPLES = 150;
 export const MIN_POSITIVES = 15;
@@ -26,6 +27,13 @@ export function heuristicModel() {
     age: -0.35,
     topic_heat: 0.5,
     news_heat: 0.6,
+    // Batch-1 signals: small starting weights. On a benchmark graded against true outcomes,
+    // larger weights (e.g. 0.45/0.6/0.25/0.8) ranked posts worse; these keep ranking unchanged
+    // and let nightly retraining (with the with/without comparison) decide how much they matter.
+    spike_z: 0.2,
+    hawkes_growth: 0.2,
+    hawkes_final: 0,
+    hawkes_super: 0.3,
     author_hit_rate: 2.5,
     starred: 0.3,
   });
@@ -68,7 +76,7 @@ export function predict(model, x) {
     .sort((a, b) => Math.abs(b.c) - Math.abs(a.c))
     .slice(0, 4)
     .map((r) => ({ label: FEATURE_LABELS[r.name] || r.name, impact: Number(r.c.toFixed(2)) }));
-  return { p: sigmoid(z), reasons };
+  return { p: applyCalibration(model.calibration, sigmoid(z)), reasons };
 }
 
 /**

@@ -5,6 +5,7 @@
 // what it sees when it predicts.
 
 import { keywordHits } from '../news/text.mjs';
+import { hawkesForecast } from './hawkes.mjs';
 
 // ---------------------------------------------------------------- content
 
@@ -109,6 +110,13 @@ export function expectedShare(ageMin, curve = DEFAULT_GROWTH_CURVE) {
   return 1;
 }
 
+export const VELOCITY_BUCKETS = [5, 15, 30, 60, 120];
+
+export function velocityBucket(age) {
+  const eligible = VELOCITY_BUCKETS.filter((b) => age >= b * 0.6 && age <= b * 1.4);
+  return eligible.sort((a, b) => Math.abs(age - a) - Math.abs(age - b))[0] ?? null;
+}
+
 // ---------------------------------------------------------------- model features
 
 export const FEATURE_NAMES = [
@@ -126,6 +134,10 @@ export const FEATURE_NAMES = [
   'weekend',
   'topic_heat', // how hot this post's topics are today vs the last 7 days
   'news_heat', // the post is about a story that is hot in outside news right now
+  'spike_z',
+  'hawkes_final',
+  'hawkes_growth',
+  'hawkes_super',
   'author_hit_rate', // how often this author has gone viral before
   'starred',
   'watchlist',
@@ -154,6 +166,10 @@ export const FEATURE_LABELS = {
   weekend: 'Weekend',
   topic_heat: 'Hot topic today',
   news_heat: 'Matches breaking news',
+  spike_z: 'Unusually fast for this account',
+  hawkes_final: 'Forecast: large final reach',
+  hawkes_growth: 'Forecast: still growing fast',
+  hawkes_super: 'Forecast: spreading on its own',
   author_hit_rate: 'Account often goes viral',
   starred: 'Starred account',
   watchlist: 'Watchlist account',
@@ -170,7 +186,7 @@ const log1p = (x) => Math.log1p(Math.max(0, x));
 
 /**
  * Build the feature vector for `post` as it looked in `snap` (and `prevSnap`, if any).
- * ctx: { account, topicHeat: Map<topic, number>, curve }
+ * ctx: { account, topicHeat: Map<topic, number>, curve, history, velocityProfile }
  */
 export function buildFeatures(post, snap, prevSnap, ctx = {}) {
   const ageMin = Math.max(1, Number(snap.age_min) || 1);
@@ -179,14 +195,16 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
   const account = ctx.account || null;
 
   let vsAuthor = 0;
-  if (account?.median_engagement > 0) {
-    const expected = account.median_engagement * expectedShare(ageMin, ctx.curve);
+  const baseline = account?.baseline_log_eng !== null && account?.baseline_log_eng !== undefined
+    ? Math.expm1(Number(account.baseline_log_eng)) : account?.median_engagement > 0 ? Number(account.median_engagement) : NaN;
+  if (Number.isFinite(baseline) && baseline >= 0) {
+    const expected = baseline * expectedShare(ageMin, ctx.curve);
     vsAuthor = Math.log((eng + 1) / (expected + 1));
   }
 
   let acceleration = 0;
   if (prevSnap && snap.age_min - prevSnap.age_min >= 2) {
-    const vNow = (eng - engagement(prevSnap)) / (snap.age_min - prevSnap.age_min);
+    const vNow = Math.max(0, eng - engagement(prevSnap)) / (snap.age_min - prevSnap.age_min);
     const vBefore = engagement(prevSnap) / Math.max(1, prevSnap.age_min);
     acceleration = Math.max(-3, Math.min(3, Math.log((vNow + 0.5) / (vBefore + 0.5))));
   }
@@ -211,6 +229,15 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
 
   const hitRate = account && account.labeled_posts > 0 ? (account.viral_hits + 0.5) / (account.labeled_posts + 5) : 0.1;
 
+  const bucket = velocityBucket(Number(snap.age_min));
+  const profile = typeof account?.velocity_profile === 'string' ? safeJson(account.velocity_profile, {}) : account?.velocity_profile;
+  const pace = bucket === null ? null : profile?.[bucket] ?? ctx.velocityProfile?.[bucket];
+  const spike = pace && Number.isFinite(Number(pace.mean)) && Number(pace.sd) > 0
+    ? (log1p(eng / ageMin) - Number(pace.mean)) / Math.max(0.25, Number(pace.sd)) : 0;
+  // Guard here too: callers must never let a later snapshot change an earlier score.
+  const history = (ctx.history || [snap]).filter((s) => Number(s.age_min) <= Number(snap.age_min));
+  const forecast = hawkesForecast(history, followers || account?.followers);
+
   const x = {
     velocity: log1p(eng / ageMin),
     views_velocity: log1p((Number(snap.views) || 0) / ageMin),
@@ -226,6 +253,10 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
     weekend: day === 0 || day === 6 ? 1 : 0,
     topic_heat: Math.max(-2, Math.min(2, topicHeat)),
     news_heat: Math.log1p(newsHeat),
+    spike_z: Math.max(-4, Math.min(6, spike)),
+    hawkes_final: forecast ? log1p(forecast.predictedFinal) : 0,
+    hawkes_growth: forecast ? Math.max(0, Math.min(4, Math.log(forecast.growthRatio))) : 0,
+    hawkes_super: forecast?.supercritical ? 1 : 0,
     author_hit_rate: hitRate,
     starred: account?.starred ? 1 : 0,
     watchlist: account && account.source !== 'discovered' ? 1 : 0,

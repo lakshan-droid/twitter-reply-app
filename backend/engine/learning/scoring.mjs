@@ -32,11 +32,12 @@ export async function loadContext(rootDir = process.cwd()) {
   const accounts = new Map((await db.all('SELECT * FROM engine_accounts')).map((a) => [Number(a.id), { ...a, starred: Number(a.starred), labeled_posts: Number(a.labeled_posts), viral_hits: Number(a.viral_hits) }]));
   const heat = await getState(db, 'learning:topicHeat', {});
   const curve = (await getState(db, 'learning:growthCurve', null)) || DEFAULT_GROWTH_CURVE;
+  const velocityProfile = await getState(db, 'learning:velocityProfile', {});
   const since = new Date(Date.now() - 12 * 3_600_000).toISOString();
   const hotStories = (
     await db.all('SELECT heat, keywords FROM engine_news_stories WHERE heat >= 1 AND last_seen_at >= ? AND dismissed = 0', since)
   ).map((s) => ({ heat: Number(s.heat), keywords: parseJson(s.keywords, []).slice(0, 6) }));
-  return { accounts, topicHeat: new Map(Object.entries(heat || {})), curve, hotStories };
+  return { accounts, topicHeat: new Map(Object.entries(heat || {})), curve, hotStories, velocityProfile };
 }
 
 /**
@@ -56,7 +57,7 @@ function nextCheckAt(post, score, starred, ageMin) {
 }
 
 /**
- * Re-score the given posts from their two newest snapshots. Writes viral_score,
+ * Re-score from early history and the newest snapshot. Writes viral_score,
  * reasons, first alert time and next check; adds a prediction row for each
  * snapshot not scored before (used to grade the engine later).
  */
@@ -74,13 +75,20 @@ export async function scorePosts(postIds, rootDir = process.cwd(), ctx = null) {
     const chunk = ids.slice(i, i + 200);
     const { sql, params } = inList(chunk);
     const posts = await db.all(`SELECT * FROM engine_posts WHERE id IN (${sql})`, ...params);
-    const snaps = await db.all(`SELECT * FROM engine_snapshots WHERE post_id IN (${sql}) ORDER BY post_id, age_min DESC`, ...params);
+    // Keep the first ten for the cascade, plus the latest two for live acceleration.
+    const snaps = await db.all(
+      `SELECT * FROM (
+         SELECT s.*, ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY age_min, id) AS early_rank,
+           ROW_NUMBER() OVER (PARTITION BY post_id ORDER BY age_min DESC, id DESC) AS recent_rank
+         FROM engine_snapshots s WHERE post_id IN (${sql})
+       ) ranked WHERE early_rank <= 10 OR recent_rank <= 2 ORDER BY post_id, age_min, id`, ...params
+    );
     const byPost = new Map();
     for (const s of snaps) {
       const k = Number(s.post_id);
       if (!byPost.has(k)) byPost.set(k, []);
       const arr = byPost.get(k);
-      if (arr.length < 2) arr.push(s);
+      arr.push(s);
     }
     const predicted = new Set(
       (await db.all(`SELECT post_id, age_min FROM engine_predictions WHERE post_id IN (${sql})`, ...params)).map(
@@ -91,7 +99,9 @@ export async function scorePosts(postIds, rootDir = process.cwd(), ctx = null) {
     await db.tx(async (t) => {
       for (const post of posts) {
         const pid = Number(post.id);
-        const [snap, prev] = byPost.get(pid) || [];
+        const history = byPost.get(pid) || [];
+        const snap = history[history.length - 1];
+        const prev = history[history.length - 2];
         if (!snap) continue;
         const account = post.account_id ? context.accounts.get(Number(post.account_id)) : null;
         const x = buildFeatures({ ...post, categories: parseJson(post.categories, []) }, snap, prev, {
@@ -99,6 +109,8 @@ export async function scorePosts(postIds, rootDir = process.cwd(), ctx = null) {
           topicHeat: context.topicHeat,
           curve: context.curve,
           hotStories: context.hotStories,
+          history,
+          velocityProfile: context.velocityProfile,
         });
         const { p, reasons } = predict(model, x);
         const ageMin = (Date.now() - new Date(post.posted_at).getTime()) / 60_000;

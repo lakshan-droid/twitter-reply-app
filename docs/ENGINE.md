@@ -51,8 +51,30 @@ Provider `api`: Anthropic API with `ANTHROPIC_API_KEY` (`claude-opus-5-5`). Dail
 
 ## Learning (`backend/engine/learning/`)
 Features → logistic regression (hand-tuned starting model until 150 labelled examples / 15 viral),
-retrained daily and kept only if it beats the current model on the newest data. Patterns are compared
-day over day by topic, hook, format, hour and account size. See Engine Insights in the app.
+retrained daily and kept only if its ranking accuracy (AUC) is no more than 0.005 below the current
+model on the newest 20% of examples. All snapshots of a post stay on the same side of that split.
+
+Account baselines use average log engagement, pulled toward accounts of a similar follower size
+(or the global average when that tier is sparse). This makes a small account history less noisy.
+Outcome comparisons leave the post itself out of both its baseline and its prior. Spike detection
+compares engagement speed with the account's usual speed at that age, falling back to the global
+profile. It helps spot a breakout even when the raw numbers are small.
+
+The snapshot-based Hawkes forecast estimates final reshares, remaining growth, and whether sharing
+is sustaining itself. It uses repost and quote increments at interval midpoints, a fixed average
+resharer audience of 400, and a 20-times cap for supercritical forecasts. These are estimates, not
+observed reach. Each training look uses only snapshots available at that age; its account priors
+and velocity profiles come from before that historical day.
+
+Every candidate is compared with and without the spike and Hawkes signals on the same newest-data
+split before it can be used. Engine Insights shows both ranking accuracy and the share of viral
+posts caught within 30 minutes. These comparisons use uncalibrated candidate scores. When the
+validation slice has at least 10 viral examples, isotonic calibration fitted only on that slice
+adjusts probabilities; the final model trained on all examples keeps that calibration. Calibration
+is not independent validation, and the signal comparison does not guarantee an improvement.
+
+Patterns are compared day over day by topic, hook, format, hour and account size. See Engine Insights
+in the app. Run `node scripts/engine-selftest.mjs` for unit checks and an isolated, offline simulation.
 
 ## Setup
 1. `.env`: add `SUPABASE_DB_URL` (pooler URL) next to the existing Supabase keys and X keys.

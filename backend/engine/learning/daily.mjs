@@ -12,9 +12,11 @@
 import { getDb, getState, inList, nowIso, parseJson, setState, utcDay } from '../db.mjs';
 import { writeAudit } from '../audit.mjs';
 import { getSettings } from '../settings.mjs';
-import { buildFeatures, DEFAULT_GROWTH_CURVE, engagement, followerTier, hourBucket } from './features.mjs';
+import { buildFeatures, DEFAULT_GROWTH_CURVE, engagement, FEATURE_NAMES, followerTier, hourBucket } from './features.mjs';
 import { evaluate, heuristicModel, MIN_POSITIVES, MIN_SAMPLES, predict, trainLogistic } from './model.mjs';
 import { loadContext, rescoreRecent, resetModelCache } from './scoring.mjs';
+import { baselineFor, baselineIndex, updateEmpiricalBaselines, velocityProfiles } from './baselines.mjs';
+import { fitIsotonic } from './calibration.mjs';
 
 const DAY_MS = 86_400_000;
 /** A post's numbers are treated as final once a snapshot is at least this old. */
@@ -75,6 +77,13 @@ export function judgeOutcome(post, finalSnap, account, tierP90) {
   if (followers > 0 && followers < 50_000 && views >= Math.max(50_000, 10 * followers)) {
     return { viral: true, reason: 'Breakout: 10x its follower count in views', eng };
   }
+  if (account?.baseline_log_eng !== null && account?.baseline_log_eng !== undefined && Number(account.baseline_n) >= 3) {
+    const usual = Math.expm1(Number(account.baseline_log_eng));
+    if (eng >= 3 * usual && eng >= 50) {
+      return { viral: true, reason: usual > 0 ? `${(eng / usual).toFixed(1)}x this account's usual engagement` : 'Above this account\'s usual engagement', eng };
+    }
+    return { viral: false, reason: 'Normal for this account', eng };
+  }
   if (account && account.labeled_posts >= 8 && account.median_engagement > 0) {
     if (eng >= 3 * account.median_engagement && eng >= 50) {
       return { viral: true, reason: `${(eng / account.median_engagement).toFixed(1)}x this account’s usual engagement`, eng };
@@ -133,6 +142,7 @@ export async function labelOutcomes(rootDir = process.cwd()) {
     }
   }
   const tierP90 = new Map([...byTier].map(([t, v]) => [t, v.length >= 30 ? percentile(v, 0.9) : null]));
+  const index = baselineIndex(pool);
 
   const labelled = [];
   await db.tx(async (t) => {
@@ -142,7 +152,11 @@ export async function labelOutcomes(rootDir = process.cwd()) {
       if (mine.length > 1) {
         const values = mine.map((r) => Number(r.outcome_engagement));
         const self = mine.findIndex((r) => Number(r.id) === Number(post.id));
-        baseline = { labeled_posts: mine.length - (self >= 0 ? 1 : 0), median_engagement: medianWithout(values, self) };
+        baseline = {
+          labeled_posts: mine.length - (self >= 0 ? 1 : 0),
+          median_engagement: medianWithout(values, self),
+          ...baselineFor(index, post.account_id, post.author_followers, post.id),
+        };
       }
       const verdict = judgeOutcome(post, finals.get(Number(post.id)), baseline, tierP90.get(followerTier(post.author_followers)) ?? null);
       await t.run(
@@ -250,14 +264,7 @@ export async function retierAccounts(rootDir = process.cwd()) {
 
 // ---------------------------------------------------------------- 4. growth curve
 
-export async function learnGrowthCurve(rootDir = process.cwd()) {
-  const db = await getDb(rootDir);
-  const rows = await db.all(
-    `SELECT s.age_min, s.likes, s.reposts, s.replies, s.quotes, s.bookmarks, p.outcome_engagement
-     FROM engine_snapshots s JOIN engine_posts p ON p.id = s.post_id
-     WHERE p.outcome_engagement > 20 AND s.age_min < ?`,
-    FINAL_AGE_MIN
-  );
+function growthCurveFrom(rows) {
   const curve = DEFAULT_GROWTH_CURVE.map(([age, share]) => {
     const shares = rows
       .filter((r) => Number(r.age_min) >= age * 0.6 && Number(r.age_min) <= age * 1.4)
@@ -267,6 +274,18 @@ export async function learnGrowthCurve(rootDir = process.cwd()) {
   });
   for (let i = 1; i < curve.length; i += 1) curve[i][1] = Math.max(curve[i][1], curve[i - 1][1]);
   curve[curve.length - 1][1] = 1;
+  return curve;
+}
+
+export async function learnGrowthCurve(rootDir = process.cwd()) {
+  const db = await getDb(rootDir);
+  const rows = await db.all(
+    `SELECT s.age_min, s.likes, s.reposts, s.replies, s.quotes, s.bookmarks, p.outcome_engagement
+     FROM engine_snapshots s JOIN engine_posts p ON p.id = s.post_id
+     WHERE p.outcome_engagement > 20 AND s.age_min < ?`,
+    FINAL_AGE_MIN
+  );
+  const curve = growthCurveFrom(rows);
   await setState(db, 'learning:growthCurve', curve);
   return curve;
 }
@@ -298,16 +317,11 @@ function groupStats(posts, keyFn) {
 }
 
 /** Latest labelled day vs the 7 days before it. lift: vs average (1 = average); change: >0 rising. */
-export async function comparePatterns(rootDir = process.cwd(), now = Date.now()) {
-  const db = await getDb(rootDir);
+function patternsFrom(posts, now) {
   const latestStart = new Date(now - 2 * DAY_MS).toISOString();
   const latestEnd = new Date(now - DAY_MS).toISOString();
   const prevStart = new Date(now - 9 * DAY_MS).toISOString();
-  const all = await db.all(
-    'SELECT categories, hook, format, posted_at, author_followers, is_viral, outcome_engagement FROM engine_posts WHERE is_viral IS NOT NULL AND posted_at >= ? AND posted_at < ?',
-    prevStart,
-    latestEnd
-  );
+  const all = posts.filter((p) => p.posted_at >= prevStart && p.posted_at < latestEnd);
   const latest = all.filter((p) => p.posted_at >= latestStart);
   const previous = all.filter((p) => p.posted_at < latestStart);
   const latestViral = latest.filter((p) => Number(p.is_viral) === 1).length;
@@ -336,6 +350,16 @@ export async function comparePatterns(rootDir = process.cwd(), now = Date.now())
     rows.sort((x, y) => y.latest.n - x.latest.n);
     result.dimensions[dim] = rows;
   }
+  return { result, heat };
+}
+
+export async function comparePatterns(rootDir = process.cwd(), now = Date.now()) {
+  const db = await getDb(rootDir);
+  const posts = await db.all(
+    'SELECT categories, hook, format, posted_at, author_followers, is_viral, outcome_engagement FROM engine_posts WHERE is_viral IS NOT NULL AND posted_at >= ? AND posted_at < ?',
+    new Date(now - 9 * DAY_MS).toISOString(), new Date(now - DAY_MS).toISOString()
+  );
+  const { result, heat } = patternsFrom(posts, now);
   await setState(db, 'learning:topicHeat', heat);
   return result;
 }
@@ -362,24 +386,60 @@ async function accountMovers(db) {
 /** Training examples: labelled posts at each early look (first 3 hours, up to 4 looks). */
 async function buildTrainingSet(db, ctx, days = 45) {
   const since = new Date(Date.now() - days * DAY_MS).toISOString();
-  const posts = await db.all('SELECT * FROM engine_posts WHERE is_viral IS NOT NULL AND posted_at >= ?', since);
-  const snaps = await snapshotsFor(db, posts.map((p) => Number(p.id)), 180);
+  const priorSince = new Date(Date.now() - (days + 60) * DAY_MS).toISOString();
+  const historyPosts = await db.all(
+    `SELECT p.*, (SELECT MAX(s.taken_at) FROM engine_snapshots s WHERE s.post_id = p.id AND s.age_min >= ?) AS known_at
+     FROM engine_posts p WHERE p.is_viral IS NOT NULL AND p.posted_at >= ?`, FINAL_AGE_MIN, priorSince
+  );
+  const posts = historyPosts.filter((p) => p.posted_at >= since);
+  const snaps = await snapshotsFor(db, historyPosts.map((p) => Number(p.id)), FINAL_AGE_MIN - 1);
+  const allSnaps = historyPosts.flatMap((p) => (snaps.get(Number(p.id)) || []).map((s) => ({ ...s, account_id: p.account_id })));
+  const daysContext = new Map();
   const samples = [];
   for (const post of posts) {
-    const account = post.account_id ? ctx.accounts.get(Number(post.account_id)) : null;
+    // Rebuild priors from before this day; today's final outcomes cannot explain an early look.
+    const start = `${post.posted_at.slice(0, 10)}T00:00:00.000Z`;
+    if (!daysContext.has(start)) {
+      const oldest = new Date(new Date(start).getTime() - 60 * DAY_MS).toISOString();
+      const prior = historyPosts.filter((p) => p.known_at && p.known_at < start && p.posted_at >= oldest);
+      const available = allSnaps.filter((s) => s.taken_at < start && s.taken_at >= oldest);
+      const outcomes = new Map(prior.map((p) => [Number(p.id), Number(p.outcome_engagement)]));
+      const growth = available.filter((s) => outcomes.get(Number(s.post_id)) > 20)
+        .map((s) => ({ ...s, outcome_engagement: outcomes.get(Number(s.post_id)) }));
+      daysContext.set(start, {
+        index: baselineIndex(prior),
+        ...velocityProfiles(available),
+        curve: growthCurveFrom(growth),
+        topicHeat: new Map(Object.entries(patternsFrom(prior, new Date(start).getTime()).heat)),
+      });
+    }
+    const historical = daysContext.get(start);
+    const stored = post.account_id ? ctx.accounts.get(Number(post.account_id)) : null;
+    const own = historical.index.accounts.get(Number(post.account_id)) || [];
+    const account = stored ? { ...stored,
+      ...baselineFor(historical.index, post.account_id, post.author_followers),
+      median_engagement: median(own.map((p) => p.outcome_engagement)),
+      labeled_posts: own.length,
+      viral_hits: own.filter((p) => Number(p.is_viral) === 1).length,
+      velocity_profile: historical.accountProfiles.get(Number(post.account_id)) || null,
+    } : null;
     const ageDays = (Date.now() - new Date(post.posted_at).getTime()) / DAY_MS;
     const w = Math.pow(0.5, ageDays / 14);
-    const picked = (snaps.get(Number(post.id)) || []).slice(0, 4);
+    const picked = (snaps.get(Number(post.id)) || []).filter((s) => Number(s.age_min) <= 180).slice(0, 4);
     picked.forEach((snap, i) => {
       samples.push({
         x: buildFeatures({ ...post, categories: parseJson(post.categories, []) }, snap, i > 0 ? picked[i - 1] : null, {
           account,
-          topicHeat: ctx.topicHeat,
-          curve: ctx.curve,
+          curve: historical.curve,
+          topicHeat: historical.topicHeat,
+          history: picked.filter((s) => Number(s.age_min) <= Number(snap.age_min)),
+          velocityProfile: historical.globalProfile,
         }),
         y: Number(post.is_viral),
         w,
         t: post.posted_at,
+        postId: Number(post.id),
+        age: Number(snap.age_min),
       });
     });
   }
@@ -387,7 +447,15 @@ async function buildTrainingSet(db, ctx, days = 45) {
 }
 
 function scoreWith(model, samples) {
-  return samples.map((s) => ({ p: predict(model, s.x).p, y: s.y }));
+  return samples.map((s) => ({ p: predict(model, s.x).p, y: s.y, postId: s.postId, age: s.age }));
+}
+
+function validationMetrics(model, samples, threshold) {
+  const scored = scoreWith(model, samples);
+  const viral = new Set(scored.filter((s) => s.y === 1).map((s) => s.postId));
+  const early = new Set(scored.filter((s) => s.y === 1 && s.age <= 30 && s.p >= threshold).map((s) => s.postId));
+  return { ...evaluate(scored, threshold), viralTotal: viral.size, caughtWithin30Min: early.size,
+    earlyCatchRate: viral.size ? Number((early.size / viral.size).toFixed(3)) : null };
 }
 
 export async function retrain(rootDir = process.cwd()) {
@@ -407,17 +475,27 @@ export async function retrain(rootDir = process.cwd()) {
       positives,
     };
   }
-  const sorted = [...samples].sort((a, b) => (a.t < b.t ? -1 : 1));
-  const cut = Math.floor(sorted.length * 0.8);
+  const sorted = [...samples].sort((a, b) => a.t.localeCompare(b.t) || a.postId - b.postId || a.age - b.age);
+  let cut = Math.floor(sorted.length * 0.8);
+  // Never train on one look at a post and validate on a later look at that post.
+  while (cut > 0 && sorted[cut - 1].t === sorted[cut].t) cut -= 1;
+  if (!cut) return { trained: false, reason: 'Need posts from different times for validation.', samples: samples.length, positives };
   const candidate = trainLogistic(sorted.slice(0, cut));
   const valid = sorted.slice(cut);
-  const candMetrics = evaluate(scoreWith(candidate, valid), threshold);
-  const currMetrics = evaluate(scoreWith(current, valid), threshold);
+  const candMetrics = validationMetrics(candidate, valid, threshold);
+  const currMetrics = validationMetrics(current, valid, threshold);
+  const newSignals = new Set(['spike_z', 'hawkes_final', 'hawkes_growth', 'hawkes_super']);
+  const without = sorted.map((s) => ({ ...s, x: s.x.map((v, i) => newSignals.has(FEATURE_NAMES[i]) ? 0 : v) }));
+  const ablated = trainLogistic(without.slice(0, cut));
+  // Compare before fitting calibration on this slice, so labels cannot improve its ranking.
+  const ablation = { withNew: candMetrics, withoutNew: validationMetrics(ablated, without.slice(cut), threshold) };
+  if (valid.filter((s) => s.y === 1).length >= 10) candidate.calibration = fitIsotonic(scoreWith(candidate, valid));
   const better = candMetrics.auc !== null && (currMetrics.auc === null || candMetrics.auc >= currMetrics.auc - 0.005);
   if (!better) {
-    return { trained: false, reason: 'New model did not beat the current one on the newest data; kept the current model.', candidate: candMetrics, current: currMetrics, samples: samples.length, positives };
+    return { trained: false, reason: 'New model did not beat the current one on the newest data; kept the current model.', candidate: candMetrics, current: currMetrics, ablation, samples: samples.length, positives };
   }
   const finalModel = trainLogistic(sorted);
+  if (candidate.calibration) finalModel.calibration = candidate.calibration;
   const modelId = await db.tx(async (t) => {
     await t.run('UPDATE engine_models SET active = 0');
     const row = await t.get(
@@ -426,12 +504,12 @@ export async function retrain(rootDir = process.cwd()) {
       samples.length,
       positives,
       JSON.stringify(finalModel),
-      JSON.stringify({ validation: candMetrics, previous: currMetrics })
+      JSON.stringify({ validation: candMetrics, previous: currMetrics, ablation })
     );
     return Number(row.id);
   });
   resetModelCache();
-  return { trained: true, modelId, validation: candMetrics, previous: currMetrics, samples: samples.length, positives };
+  return { trained: true, modelId, validation: candMetrics, previous: currMetrics, ablation, samples: samples.length, positives };
 }
 
 // ---------------------------------------------------------------- 2. grading
@@ -515,6 +593,7 @@ export async function runDailyLearning({ force = false, actor = null } = {}, roo
   const discovered = await suggestDiscoveredAccounts(db, labelled);
   const accuracy = await gradePredictions(db, labelled.map((l) => l.id), settings.viralThreshold);
   await updateBaselines(rootDir);
+  await updateEmpiricalBaselines(rootDir);
   const retiered = await retierAccounts(rootDir);
   const curve = await learnGrowthCurve(rootDir);
   const patterns = await comparePatterns(rootDir);

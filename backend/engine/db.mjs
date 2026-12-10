@@ -275,6 +275,15 @@ function schema(d) {
         `CREATE INDEX IF NOT EXISTS idx_engine_news_stories_seen ON engine_news_stories(last_seen_at)`,
       ],
     },
+    {
+      version: 2,
+      name: 'empirical baselines and velocity profiles',
+      statements: [
+        `ALTER TABLE engine_accounts ADD COLUMN baseline_log_eng ${REAL}`,
+        `ALTER TABLE engine_accounts ADD COLUMN baseline_n ${INT}`,
+        `ALTER TABLE engine_accounts ADD COLUMN velocity_profile TEXT`,
+      ],
+    },
   ];
 }
 
@@ -475,7 +484,7 @@ export async function setState(db, key, value) {
 export async function closeAll() {
   for (const p of instances.values()) {
     try {
-      (await p).close();
+      await (await p).close();
     } catch {
       // ignore
     }
