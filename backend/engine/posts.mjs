@@ -8,6 +8,7 @@
 import { getDb, inList, nowIso, parseJson } from './db.mjs';
 import { formatTimeAgo, formatTimestampLabel, classifyCategories } from '../xApi.mjs';
 import { contentFeatures } from './learning/features.mjs';
+import { heyOpenRelevance, heyOpenThemesFor } from '../heyopen.mjs';
 import { scorePosts } from './learning/scoring.mjs';
 import { accountsByHandle } from './watchlists.mjs';
 
@@ -66,6 +67,7 @@ export function toTweetPost(r) {
   const starred = Boolean(Number(r.account_starred || 0));
   const cats = parseJson(r.categories, []);
   const id = appIdFor(r.x_post_id);
+  const heyOpenThemes = heyOpenThemesFor(r.text, r.author_handle);
   return {
     id,
     xPostId: r.x_post_id,
@@ -89,6 +91,8 @@ export function toTweetPost(r) {
     eligibleForApi: true,
     replyAccount: '@company_official',
     lockUntil: 0,
+    heyOpenThemes,
+    heyOpenScore: heyOpenRelevance(heyOpenThemes),
     ...overlayFields(r),
   };
 }

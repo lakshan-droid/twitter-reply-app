@@ -60,6 +60,7 @@ import { EngineInsightsView } from './components/EngineInsightsView';
 import { NewsSignalsView } from './components/NewsSignalsView';
 import { AiStatus, applyEngineSync, engine, EngineSync, WatchlistsResponse } from './utils/engineClient';
 import { EngineAccount, EngineWatchlist } from './types';
+import { HEYOPEN_ALL_TOPIC } from './utils/heyOpenTopics';
 
 const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   Overview: {
@@ -671,9 +672,12 @@ export function App() {
         if (selectedTopic !== 'All') {
           if (selectedTopic === 'Watchlist') {
             if (p.source !== 'Watchlist') return false;
+          } else if (selectedTopic === HEYOPEN_ALL_TOPIC) {
+            if (!p.heyOpenThemes?.length) return false;
           } else if (
             !p.categories.includes(selectedTopic as TopicCategory) &&
-            p.subtopic !== selectedTopic
+            p.subtopic !== selectedTopic &&
+            !p.heyOpenThemes?.includes(selectedTopic)
           ) {
             return false;
           }

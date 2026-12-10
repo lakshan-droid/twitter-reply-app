@@ -1,15 +1,22 @@
 // Engine read budget. Every billed X read the engine makes is recorded here by
-// category, and also added to the app's shared daily ledger, so the app's
-// $100/day cap and the engine's own cap both hold.
+// category, and also added to the app's shared daily ledger, so the read plan's
+// daily cap ($37.50 = 7,500 reads) and the engine's own cap both hold.
+//
+// 'digest' (the scheduled Hey Open fetch) is recorded for the cost report but
+// has its own per-run allowance, so it does not use up the watcher's cap.
 import { getDb, utcDay } from './db.mjs';
 import { BUDGET_CATEGORIES, getSettings } from './settings.mjs';
 import { getBudgetStatusAsync, recordDailySpendAsync } from '../xApi.mjs';
+
+/** Recorded for reporting only; not part of the engine's own daily cap. */
+export const LEDGER_ONLY_CATEGORIES = ['digest'];
 
 async function usedToday(db, day) {
   const rows = await db.all('SELECT category, SUM(reads) AS reads, SUM(duplicates) AS duplicates FROM engine_reads WHERE day = ? GROUP BY category', day);
   const used = Object.fromEntries(BUDGET_CATEGORIES.map((c) => [c, 0]));
   const duplicates = Object.fromEntries(BUDGET_CATEGORIES.map((c) => [c, 0]));
   for (const r of rows) {
+    if (LEDGER_ONLY_CATEGORIES.includes(r.category)) continue;
     used[r.category] = (used[r.category] || 0) + Number(r.reads || 0);
     duplicates[r.category] = Number(r.duplicates || 0);
   }
@@ -79,7 +86,7 @@ export class BudgetExceededError extends Error {
 export async function recordReads({ category, reads, endpoint, note = '', userId = null, duplicates = 0, shared = true }, rootDir = process.cwd()) {
   const n = Math.max(0, Math.round(Number(reads) || 0));
   if (n === 0) return;
-  if (!BUDGET_CATEGORIES.includes(category)) throw new Error(`Unknown budget category: ${category}`);
+  if (!BUDGET_CATEGORIES.includes(category) && !LEDGER_ONLY_CATEGORIES.includes(category)) throw new Error(`Unknown budget category: ${category}`);
   const db = await getDb(rootDir);
   const { costPerReadUsd } = await getSettings(rootDir);
   await db.run(

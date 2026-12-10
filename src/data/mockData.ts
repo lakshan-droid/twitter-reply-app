@@ -240,7 +240,7 @@ export const INITIAL_THRESHOLDS: CategoryThreshold[] = [
 
 export const INITIAL_ADMIN_SETTINGS: AdminSettings = {
   brandVoice:
-    'Technical, candid, helpful, zero hype. Share concrete engineering or research lessons without sounding promotional.',
+    'Hey Open (@heyopenai): direct, practical builder voice. Plain words, one clear point, no hype, no superlatives, no em dashes.',
   llmProvider: 'Claude 3.7 Sonnet',
   dailyPostLimit: 20,
   hourlyPostLimit: 4,

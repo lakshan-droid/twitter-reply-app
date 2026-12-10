@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
   ArrowRight,
   ArrowUpRight,
@@ -133,6 +134,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   const categoryOptions = [
     'All',
     'Watchlist',
+    HEYOPEN_ALL_TOPIC,
+    ...HEYOPEN_TOPICS,
     // Tab 1: AI (12)
     'Benchmarks / evals',
     'AI & jobs / society',
@@ -163,9 +166,12 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   const getCategoryCount = (cat: string) => {
     if (cat === 'All') return posts.length;
     if (cat === 'Watchlist') return posts.filter((p) => p.source === 'Watchlist').length;
+    if (cat === HEYOPEN_ALL_TOPIC) return posts.filter((p) => p.heyOpenThemes?.length).length;
     return posts.filter(
       (p) =>
-        p.subtopic === cat || p.categories.includes(cat as TweetPost['categories'][number])
+        p.subtopic === cat ||
+        p.categories.includes(cat as TweetPost['categories'][number]) ||
+        Boolean(p.heyOpenThemes?.includes(cat))
     ).length;
   };
 
