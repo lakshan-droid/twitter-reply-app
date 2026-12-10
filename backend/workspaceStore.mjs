@@ -191,9 +191,13 @@ export async function syncWorkspaceState(body, rootDir = process.cwd(), actor = 
     });
   }
   if (isAdmin && body.cursors) {
+    // Browser sync must not erase the server's per-query X cursors or slot guard.
+    const rows = await sbRequest('echo_kv_state?key=eq.sync_cursors&select=value', { rootDir });
+    const existing = rows?.[0]?.value || {};
     kvEntries.push({
       key: 'sync_cursors',
-      value: body.cursors,
+      value: { ...existing, ...body.cursors, keywordCursors: existing.keywordCursors || {},
+        lastUtcSlot: existing.lastUtcSlot, lastFetchedAtMs: existing.lastFetchedAtMs },
       updated_at: new Date().toISOString(),
     });
   }

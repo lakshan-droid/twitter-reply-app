@@ -100,9 +100,9 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       // Any team member can ask; the daily cap applies. The app sends the post it has.
       const body = await readJsonBody(req);
       const row = await ensurePostFromApp(body.post || {}, rootDir);
-      const { queued } = await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
+      await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
       const fresh = await getPostRowByX(row.x_post_id, rootDir);
-      return sendJson(res, 200, { xPostId: row.x_post_id, queued, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
+      return sendJson(res, 200, { xPostId: row.x_post_id, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
     }
 
     // ---- outside news ----
@@ -199,7 +199,7 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     const status = typeof err?.status === 'number' ? err.status : 500;
-    if (status >= 500) console.error('[engine]', err);
+    if (status >= 500 && err?.code !== 'ENGINE_NOT_CONFIGURED') console.error('[engine]', err);
     return sendJson(res, status, { error: err?.message || 'Engine request failed', ...(err?.code ? { code: err.code } : {}) });
   }
 }

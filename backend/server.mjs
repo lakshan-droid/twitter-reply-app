@@ -91,6 +91,12 @@ export async function handleXApiRequest(req, res) {
 
   const url = new URL(req.url || '/', 'http://localhost');
 
+  if (url.pathname === '/api/mcp') {
+    const { handleMcpRequest } = await import('./engine/mcp/server.mjs');
+    await handleMcpRequest(req, res);
+    return true;
+  }
+
   // ---- engine (viral scoring, watchlists & stars, news, learning, Claude suggestions) ----
   if (url.pathname.startsWith('/api/engine/')) {
     const ip = getClientIp(req);

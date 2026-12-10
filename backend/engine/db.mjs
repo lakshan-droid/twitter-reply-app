@@ -9,7 +9,7 @@
 // (RETURNING, ON CONFLICT ... DO NOTHING/UPDATE); the pg driver renumbers them to $n.
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadEnvFile } from '../xApi.mjs';
+import { isServerlessRuntime, loadEnvFile } from '../xApi.mjs';
 
 const instances = new Map();
 
@@ -284,6 +284,28 @@ function schema(d) {
         `ALTER TABLE engine_accounts ADD COLUMN velocity_profile TEXT`,
       ],
     },
+    {
+      version: 3,
+      name: 'X duplicate accounting and original post data',
+      statements: [
+        `ALTER TABLE engine_reads ADD COLUMN duplicates ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE engine_posts ADD COLUMN raw TEXT`,
+      ],
+    },
+    {
+      version: 4,
+      name: 'reply suggestion judge reasons',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN ai_reasons TEXT`,
+      ],
+    },
+    {
+      version: 5,
+      name: 'lazy post term memory',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN terms TEXT`,
+      ],
+    },
   ];
 }
 
@@ -438,6 +460,9 @@ export function getDbTarget(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
   const url = env.SUPABASE_DB_URL || env.DATABASE_URL || '';
   if (url) return { kind: 'pg', url };
+  // Serverless hosts (Vercel) have a read-only filesystem and no shared disk between
+  // requests, so a local SQLite file cannot work there: the engine needs Supabase.
+  if (isServerlessRuntime()) return { kind: 'none' };
   const file = env.ENGINE_DB_PATH
     ? path.isAbsolute(env.ENGINE_DB_PATH)
       ? env.ENGINE_DB_PATH
@@ -447,24 +472,52 @@ export function getDbTarget(rootDir = process.cwd()) {
 }
 
 /** The engine database (opened and migrated once per process). */
-export async function getDb(rootDir = process.cwd()) {
-  const target = getDbTarget(rootDir);
-  const key = target.kind === 'pg' ? target.url : target.file;
-  if (!instances.has(key)) {
-    instances.set(
-      key,
-      (async () => {
-        const db = target.kind === 'pg' ? await openPostgres(target.url) : await openSqlite(target.file);
-        await migrate(db);
-        return db;
-      })().catch((err) => {
-        instances.delete(key);
-        throw err;
-      })
-    );
+export class EngineNotConfiguredError extends Error {
+  constructor() {
+    super('The engine database is not set up on this server. Add SUPABASE_DB_URL (Supabase → Database → Connection pooling) to the environment variables and redeploy.');
+    this.status = 503;
+    this.code = 'ENGINE_NOT_CONFIGURED';
   }
-  return instances.get(key);
 }
+
+// Keep failed credentials from opening a new pool on every request.
+export function createDbOpener({ targetFor = getDbTarget, openPg = openPostgres, openLocal = openSqlite,
+  migrateDb = migrate, clock = Date.now, cache = new Map() } = {}) {
+  const authFailures = new Map();
+  return async function openDb(rootDir = process.cwd()) {
+    const target = targetFor(rootDir);
+    if (target.kind === 'none') throw new EngineNotConfiguredError();
+    const key = target.kind === 'pg' ? target.url : target.file;
+    const authError = () => Object.assign(new Error('Check SUPABASE_DB_URL'), { status: 503, code: 'ENGINE_DB_AUTH' });
+    if ((authFailures.get(key) || 0) > clock()) throw authError();
+    if (!cache.has(key)) {
+      cache.set(
+        key,
+        (async () => {
+          let db;
+          try {
+            db = target.kind === 'pg' ? await openPg(target.url) : await openLocal(target.file);
+            await migrateDb(db);
+            authFailures.delete(key);
+            return db;
+          } catch (err) {
+            const auth = target.kind === 'pg' && (['28P01', 'ECIRCUITBREAKER'].includes(err?.code) ||
+              /password authentication failed|ECIRCUITBREAKER/i.test(err?.message || ''));
+            if (auth) authFailures.set(key, clock() + 3 * 60_000);
+            if (db) await db.close().catch(() => {});
+            throw auth ? authError() : err;
+          }
+        })().catch((err) => {
+          cache.delete(key);
+          throw err;
+        })
+      );
+    }
+    return cache.get(key);
+  };
+}
+
+export const getDb = createDbOpener({ cache: instances });
 
 export async function getState(db, key, fallback = null) {
   const row = await db.get('SELECT value FROM engine_state WHERE key = ?', key);
