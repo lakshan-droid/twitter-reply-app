@@ -184,9 +184,9 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
         </div>
       )}
 
-      <div className="bento-2col">
+      <div className="bento-2col" style={{ minWidth: 0 }}>
         {/* Radar */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, overflow: 'hidden' }}>
           <strong style={{ fontSize: 14.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
             <Flame size={15} style={{ color: 'var(--coral)' }} /> About to go viral (last 3 hours)
           </strong>
@@ -202,7 +202,16 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
                 key={p.id}
                 type="button"
                 className="ai-chip"
-                style={{ textAlign: 'left', display: 'flex', gap: 10, alignItems: 'flex-start' }}
+                style={{
+                  textAlign: 'left',
+                  display: 'flex',
+                  gap: 10,
+                  alignItems: 'flex-start',
+                  width: '100%',
+                  maxWidth: '100%',
+                  minWidth: 0,
+                  overflow: 'hidden',
+                }}
                 onClick={() => onOpenPost(p.id)}
               >
                 <span style={{ minWidth: 44, fontWeight: 800, color: hot ? 'var(--coral)' : 'var(--ink-secondary)' }}>
@@ -216,7 +225,18 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
                   <span style={{ color: 'var(--muted)' }}>
                     {p.handle} · {p.timeAgo}
                   </span>
-                  <span style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  <span
+                    style={{
+                      display: '-webkit-box',
+                      WebkitLineClamp: 2,
+                      WebkitBoxOrient: 'vertical',
+                      overflow: 'hidden',
+                      fontSize: 11.5,
+                      color: 'var(--muted)',
+                      whiteSpace: 'normal',
+                      overflowWrap: 'anywhere',
+                    }}
+                  >
                     {p.text}
                   </span>
                   {p.scoreReasons && p.scoreReasons.length > 0 && (
@@ -235,7 +255,7 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
         </div>
 
         {/* Learning curve */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, overflow: 'hidden' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
             <strong style={{ fontSize: 14.5 }}>Learning curve</strong>
             <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => void load()} disabled={loading}>
@@ -256,7 +276,7 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
       </div>
 
       {/* Patterns */}
-      <div className="feed-card-shell">
+      <div className="feed-card-shell" style={{ minWidth: 0, overflow: 'hidden' }}>
         <div className="feed-tabs-bar" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
             <strong style={{ fontSize: 14, marginRight: 6 }}>Latest day vs the 7 days before</strong>
@@ -325,9 +345,9 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
         </div>
       </div>
 
-      <div className="bento-2col">
+      <div className="bento-2col" style={{ minWidth: 0 }}>
         {/* Accounts */}
-        <div className="kpi-card">
+        <div className="kpi-card" style={{ minWidth: 0, overflow: 'hidden' }}>
           <strong style={{ fontSize: 14.5 }}>Accounts that go viral most often</strong>
           <div className="table-wrapper" style={{ marginTop: 8 }}>
             <table className="data-table">
@@ -364,7 +384,7 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
         </div>
 
         {/* Controls */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, overflow: 'hidden' }}>
           <strong style={{ fontSize: 14.5 }}>How the engine works</strong>
           <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
             <li>Every post is scored the moment it is seen, and again at 5, 15, 30, 60 and 120 minutes (starred posts always; others while they look promising).</li>
