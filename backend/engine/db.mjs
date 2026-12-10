@@ -284,6 +284,13 @@ function schema(d) {
         `ALTER TABLE engine_accounts ADD COLUMN velocity_profile TEXT`,
       ],
     },
+    {
+      version: 3,
+      name: 'lazy post term memory',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN terms TEXT`,
+      ],
+    },
   ];
 }
 

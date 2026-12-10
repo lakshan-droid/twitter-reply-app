@@ -13,7 +13,8 @@ function xApiDevMiddleware(): Plugin {
           !req.url?.startsWith('/api/members') &&
           !req.url?.startsWith('/api/workspace/') &&
           !req.url?.startsWith('/api/migrate/') &&
-          !req.url?.startsWith('/api/engine/')
+          !req.url?.startsWith('/api/engine/') &&
+          !req.url?.startsWith('/api/mcp')
         ) {
           return next();
         }
