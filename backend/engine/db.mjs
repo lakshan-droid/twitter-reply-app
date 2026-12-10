@@ -292,6 +292,13 @@ function schema(d) {
         `ALTER TABLE engine_posts ADD COLUMN raw TEXT`,
       ],
     },
+    {
+      version: 4,
+      name: 'reply suggestion judge reasons',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN ai_reasons TEXT`,
+      ],
+    },
   ];
 }
 

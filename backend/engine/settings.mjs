@@ -20,10 +20,6 @@ export const DEFAULT_SETTINGS = {
   // ---- Claude reply suggestions ----
   aiAutoDraft: true,
   aiDailyLimit: 150,
-  // "cli" = the local Claude Code CLI (its logged-in account), "api" = Anthropic API key.
-  aiProvider: 'cli',
-  // CLI only: a model name or alias (e.g. "opus", "sonnet"); empty = the CLI's default.
-  aiCliModel: '',
   // Brand voice used when no app setting is available.
   brandVoice:
     'Sharp, technical, and generous. Add a real insight or data point; never generic praise, never salesy.',
@@ -40,7 +36,10 @@ export async function getSettings(rootDir = process.cwd()) {
   const db = await getDb(rootDir);
   const rows = await db.all('SELECT key, value FROM engine_settings');
   const stored = {};
-  for (const r of rows) stored[r.key] = parseJson(r.value, undefined);
+  for (const r of rows) {
+    // Old provider settings can stay stored, but no longer affect the engine.
+    if (r.key in DEFAULT_SETTINGS) stored[r.key] = parseJson(r.value, undefined);
+  }
   const merged = { ...DEFAULT_SETTINGS, ...envOverrides(rootDir), ...stored };
   merged.budgetShares = { ...DEFAULT_SETTINGS.budgetShares, ...(stored.budgetShares || {}) };
   return merged;
@@ -87,12 +86,6 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
         if (Number.isFinite(v) && v >= 0.05 && v <= 0.95) clean[key] = Number(v.toFixed(2));
         break;
       }
-      case 'aiProvider':
-        if (raw === 'cli' || raw === 'api') clean[key] = raw;
-        break;
-      case 'aiCliModel':
-        if (typeof raw === 'string' && /^[A-Za-z0-9._\-[\]]{0,60}$/.test(raw.trim())) clean[key] = raw.trim();
-        break;
       case 'brandVoice':
         if (typeof raw === 'string') clean[key] = raw.slice(0, 4000);
         break;

@@ -61,14 +61,12 @@ export type EngineOverlay = Partial<
 >;
 
 export interface AiStatus {
-  /** "cli" = local Claude Code CLI, "api" = Anthropic API key */
-  provider: 'cli' | 'api';
-  /** This server can write suggestions itself. */
+  provider: 'api';
+  /** Anthropic credentials are available on the server. */
   configured: boolean;
-  /** Requests are queued for the engine worker (CLI provider on a server without the CLI, e.g. Vercel). */
-  queued: boolean;
-  model: string;
-  usage: { generations: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; costUsd: number; limit: number };
+  model: 'claude-opus-5-5';
+  judgeModel: 'claude-haiku-5-5';
+  usage: { generations: number; inputTokens: number; outputTokens: number; cacheReadTokens: number; cacheCreationTokens: number; costUsd: number; limit: number };
 }
 
 export interface EngineSync {
@@ -90,9 +88,9 @@ export const engine = {
   sync: () => call<EngineSync>('/sync'),
   audit: () => call<{ audit: AuditEvent[] }>('/audit'),
 
-  /** Ask Claude for three new reply suggestions for this post (written now, or queued for the worker). */
+  /** Ask Claude for three new reply suggestions for this post (drafted and judged now). */
   suggest: (post: TweetPost, brandVoice?: string) =>
-    call<{ xPostId: string; queued: boolean; overlay: EngineOverlay; ai: { usage: AiStatus['usage'] } }>('/posts/suggestions', 'POST', {
+    call<{ xPostId: string; overlay: EngineOverlay; ai: { usage: AiStatus['usage'] } }>('/posts/suggestions', 'POST', {
       post,
       brandVoice,
     }),

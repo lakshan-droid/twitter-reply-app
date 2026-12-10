@@ -6,7 +6,7 @@ Browser (React)  ──/api/*──▶  Vercel function or Vite dev server  ─�
                                  + backend/engine/routes.mjs            • engine_* (engine: scores, watchlists, news, learning)
                                                                            ▲
 Engine worker (npm run worker) ── any always-on machine with the ─────────┘
-                                   Claude CLI logged in (not Vercel)
+                                   Anthropic credentials configured
 ```
 
 The app keeps its own posts and team workflow (claims, drafts, approvals) exactly as before. The engine
@@ -31,7 +31,6 @@ numbers — plus new posts the engine found that the feed should show.
 | `rescore-recent` | 10 min | Re-score recent posts with the latest model, topic heat and news. |
 | `collect-outcomes` | 30 min | Final numbers ~24 h later. |
 | `daily-learning` | daily | Label outcomes, grade predictions, baselines, re-tier accounts, compare patterns, retrain, report. |
-| `suggestion-queue` | 5 s | Write Claude suggestions people asked for on a server without the CLI (Vercel). |
 | `draft-replies` | 1 min | Write Claude suggestions for likely-viral and starred posts automatically. |
 
 Only one worker runs at a time (lease in the database); its heartbeat is shown on the API Cost page.
@@ -76,10 +75,26 @@ pause connection attempts for three minutes per connection target. Requests fail
 code `ENGINE_DB_AUTH`, and `Check SUPABASE_DB_URL`; connection URLs are never logged.
 
 ## Claude reply suggestions (`backend/engine/ai/replies.mjs`)
-Provider `cli` (default): the local Claude Code CLI (`claude -p`, JSON-schema output, no tools, no MCP,
-no saved session), using whoever is logged in to `claude` on the worker's machine. On Vercel the CLI is
-not available, so a click on "New suggestions" is queued and the worker writes them within seconds.
-Provider `api`: Anthropic API with `ANTHROPIC_API_KEY` (`claude-opus-5-5`). Daily cap `aiDailyLimit` (150).
+Suggestions use only the official Anthropic SDK. Configure `ANTHROPIC_API_KEY`,
+`ANTHROPIC_AUTH_TOKEN`, or an `ant auth login` profile on the API server and worker.
+Requests write directly, including on Vercel; missing credentials return HTTP 400 with
+"Add ANTHROPIC_API_KEY to the server's environment".
+
+`claude-opus-5-5` drafts five candidates using structured JSON output and server-side fallback.
+`claude-haiku-5-5` scores all five for accuracy, brand voice, specificity, freshness and risk,
+then selects the best three in order with a one-line reason each. The judge has no model fallback;
+if judging fails or its ranking is invalid, the first three drafts are kept with an explanatory reason.
+Styles and reasons are stored alongside the suggestions (`ai_styles`, `ai_reasons`).
+Both calls use low effort and a cached system prompt containing the rules and brand voice.
+Post text, metadata and candidates stay in the user turn and are treated as untrusted data.
+
+`aiDailyLimit` (150) counts API calls, so a normal set uses two calls. A new set needs room for both.
+Refusals and failed calls count too; tokens are recorded whenever the API returns usage.
+Cost estimates use Opus $4 input / $20 output and Haiku $0.10 input / $0.50 output per million tokens.
+Cached input is counted separately and estimated at the same input rate; these are estimates,
+not billing totals (fallback models, cache discounts and SDK transport retries can differ).
+Sync exposes `{ provider: 'api', configured, model, judgeModel, usage }`, with no queue state.
+Legacy stored provider/model settings are ignored.
 
 ## Learning (`backend/engine/learning/`)
 Features → logistic regression (hand-tuned starting model until 150 labelled examples / 15 viral),
@@ -111,5 +126,6 @@ in the app. Run `node scripts/engine-selftest.mjs` for unit checks and an isolat
 ## Setup
 1. `.env`: add `SUPABASE_DB_URL` (pooler URL) next to the existing Supabase keys and X keys.
 2. Vercel: add the same `SUPABASE_DB_URL` to the project's environment variables.
-3. On an always-on machine: install Claude Code and log in (`claude`), clone the repo, `npm install`,
-   copy `.env`, then `npm run worker`.
+3. Add Anthropic credentials to the API server environment for reply suggestions.
+4. On an always-on machine: clone the repo, `npm install`, configure the same database and
+   Anthropic credentials, then `npm run worker`.

@@ -2,8 +2,8 @@
 //
 // Runs on any always-on machine (a laptop or a small server) — not on Vercel.
 // It shares the engine database with the website: Supabase when SUPABASE_DB_URL
-// is set, otherwise the local SQLite file. Reply suggestions use the Claude CLI
-// logged in on THIS machine (or ANTHROPIC_API_KEY with AI_PROVIDER=api).
+// is set, otherwise the local SQLite file. Reply suggestions use the Anthropic API
+// with ANTHROPIC_API_KEY, ANTHROPIC_AUTH_TOKEN or an ant auth login profile.
 //
 // Rules for every job: ask budget.allowance() before reading from X and
 // recordReads() after; be safe to run twice; one failing job never stops the others.
@@ -17,7 +17,7 @@ import { runDailyLearning } from './engine/learning/daily.mjs';
 import { pollDueAccounts } from './engine/watcher.mjs';
 import { runNewsCycle } from './engine/news/cycle.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
-import { autoDraftSuggestions, processSuggestionQueue } from './engine/ai/replies.mjs';
+import { autoDraftSuggestions } from './engine/ai/replies.mjs';
 
 const TICK_MS = 5_000;
 const LEASE_MS = 60_000;
@@ -78,7 +78,6 @@ const JOBS = [
     },
   },
   // ---- Claude reply suggestions ----
-  { name: 'suggestion-queue', everyMs: 5_000, run: () => processSuggestionQueue({ limit: 2 }) },
   { name: 'draft-replies', everyMs: 60_000, run: () => autoDraftSuggestions({ limit: 4 }) },
 ];
 
@@ -135,7 +134,7 @@ async function main() {
       warnedLease = false;
 
       for (const job of JOBS) {
-        if (running.has(job.name)) continue; // a slow run (e.g. the CLI) never overlaps itself
+        if (running.has(job.name)) continue; // a slow job never overlaps itself
         if ((lastRun.get(job.name) || 0) + job.everyMs > Date.now()) continue;
         lastRun.set(job.name, Date.now());
         running.add(job.name);
