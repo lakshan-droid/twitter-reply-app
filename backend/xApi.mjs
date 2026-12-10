@@ -994,6 +994,121 @@ export function buildXIntentUrl({ text, inReplyToTweetId }) {
   return `https://x.com/intent/tweet?${params.toString()}`;
 }
 
+export async function enforceReplyPolicy({
+  text,
+  inReplyToTweetId,
+  approverUser,
+  rootDir = process.cwd(),
+}) {
+  const cleanText = String(text || '').trim();
+  const normalizedText = cleanText.toLowerCase();
+  const now = Date.now();
+
+  if (!(await isSupabaseReady(rootDir))) {
+    return;
+  }
+
+  const [settingsRows, logRows, postRows] = await Promise.all([
+    sbRequest('echo_kv_state?key=eq.admin_settings&select=value', { rootDir }).catch(() => []),
+    sbRequest('echo_kv_state?key=eq.posted_reply_log&select=value', { rootDir }).catch(() => []),
+    inReplyToTweetId && /^\d+$/.test(String(inReplyToTweetId))
+      ? sbRequest(`echo_posts?x_post_id=eq.${encodeURIComponent(String(inReplyToTweetId))}&select=id,owner_id,status`, { rootDir }).catch(() => [])
+      : Promise.resolve([]),
+  ]);
+
+  const adminSettings = (Array.isArray(settingsRows) && settingsRows[0]?.value) || {};
+  if (adminSettings.pauseAllPosting === true) {
+    const err = new Error('Posting is currently paused by Admin settings.');
+    err.status = 403;
+    throw err;
+  }
+
+  const targetPost = Array.isArray(postRows) ? postRows[0] : null;
+  if (
+    targetPost &&
+    targetPost.owner_id !== null &&
+    targetPost.owner_id !== undefined &&
+    approverUser &&
+    Number(targetPost.owner_id) === Number(approverUser.id)
+  ) {
+    const err = new Error('Approval rule: Approver cannot approve and publish their own draft.');
+    err.status = 403;
+    throw err;
+  }
+
+  const replyLog = Array.isArray(logRows?.[0]?.value) ? logRows[0].value : [];
+  if (replyLog.some((entry) => String(entry?.normalizedText || '') === normalizedText)) {
+    const err = new Error('Approval rule: Duplicate reply text was already posted.');
+    err.status = 409;
+    throw err;
+  }
+
+  const minDelayMinutes = Number(adminSettings.minDelayMinutes || 0);
+  if (minDelayMinutes > 0 && replyLog.length > 0) {
+    const lastPostedAt = Math.max(...replyLog.map((e) => Number(e?.postedAtMs || 0)));
+    const waitMs = minDelayMinutes * 60_000 - (now - lastPostedAt);
+    if (waitMs > 0) {
+      const err = new Error(
+        `Approval rule: Minimum delay of ${minDelayMinutes}m between posts active (${Math.ceil(waitMs / 1000)}s remaining).`
+      );
+      err.status = 429;
+      throw err;
+    }
+  }
+
+  const dailyLimit = Number(adminSettings.dailyPostLimit || 0);
+  if (dailyLimit > 0) {
+    const dayAgo = now - 24 * 3600_000;
+    const todayCount = replyLog.filter((e) => Number(e?.postedAtMs || 0) >= dayAgo).length;
+    if (todayCount >= dailyLimit) {
+      const err = new Error(`Approval rule: Daily post cap (${dailyLimit}) reached.`);
+      err.status = 429;
+      throw err;
+    }
+  }
+
+  const hourlyLimit = Number(adminSettings.hourlyPostLimit || 0);
+  if (hourlyLimit > 0) {
+    const hourAgo = now - 3600_000;
+    const hourCount = replyLog.filter((e) => Number(e?.postedAtMs || 0) >= hourAgo).length;
+    if (hourCount >= hourlyLimit) {
+      const err = new Error(`Approval rule: Hourly post cap (${hourlyLimit}) reached.`);
+      err.status = 429;
+      throw err;
+    }
+  }
+}
+
+export async function recordPostedReplyPolicyLog({
+  text,
+  inReplyToTweetId,
+  approverUser,
+  rootDir = process.cwd(),
+}) {
+  try {
+    if (!(await isSupabaseReady(rootDir))) return;
+    const rows = await sbRequest('echo_kv_state?key=eq.posted_reply_log&select=value', { rootDir });
+    const prev = Array.isArray(rows?.[0]?.value) ? rows[0].value : [];
+    const next = [
+      ...prev.slice(-199),
+      {
+        normalizedText: String(text || '').trim().toLowerCase(),
+        inReplyToTweetId: String(inReplyToTweetId || ''),
+        approverId: approverUser?.id ?? null,
+        postedAtMs: Date.now(),
+      },
+    ];
+    await sbRequest('echo_kv_state?on_conflict=key', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: [{ key: 'posted_reply_log', value: next, updated_at: new Date().toISOString() }],
+      rootDir,
+    });
+  } catch {
+    // non-fatal
+  }
+}
+
 export async function postTweetReply({
   text,
   inReplyToTweetId,

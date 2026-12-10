@@ -30,44 +30,6 @@ function enforceHardcodedAdminAccess(db) {
       }
     }
   }
-  const hasPrimary = db.users.some((u) => String(u.email || '').toLowerCase() === 'lakshan@company.io');
-  if (!hasPrimary) {
-    const id = db.nextId++;
-    db.users.unshift({
-      id,
-      name: 'Lakshan',
-      roleTitle: 'Admin & Approver',
-      role: 'Admin',
-      department: 'Executive',
-      email: 'lakshan@company.io',
-      avatarColor: '#14161a',
-      initials: 'LA',
-      twoFactorEnabled: false,
-      active: true,
-      passwordHash: hashPassword('echo1234'),
-      createdAt: new Date().toISOString(),
-    });
-    changed = true;
-  }
-  const hasGoogleAdmin = db.users.some((u) => String(u.email || '').toLowerCase() === 'lakapple05@gmail.com');
-  if (!hasGoogleAdmin) {
-    const id = db.nextId++;
-    db.users.push({
-      id,
-      name: 'Lakshan',
-      roleTitle: 'Admin & Approver',
-      role: 'Admin',
-      department: 'Executive',
-      email: 'lakapple05@gmail.com',
-      avatarColor: '#14161a',
-      initials: 'LA',
-      twoFactorEnabled: false,
-      active: true,
-      passwordHash: hashPassword('echo1234'),
-      createdAt: new Date().toISOString(),
-    });
-    changed = true;
-  }
   return changed;
 }
 
@@ -75,16 +37,29 @@ function getDbPath(rootDir = process.cwd()) {
   return path.join(getRuntimeDataDir(rootDir), 'auth-db.json');
 }
 
-function getStableSessionSecret(rootDir = process.cwd()) {
+export function getRequiredSessionSecret(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  const seed =
-    env.SESSION_SECRET ||
-    env.SUPABASE_SECRET_KEY ||
-    env.TOKEN_ENCRYPTION_KEY ||
-    env.X_OAUTH_CLIENT_SECRET ||
-    env.X_API_BEARER_TOKEN ||
-    'xreply-vercel-session-fallback';
-  return crypto.createHash('sha256').update(`xreply-session:${seed}`).digest('hex');
+  const secret = String(env.SESSION_SECRET || '').trim();
+  if (secret.length < 32) {
+    throw new Error(
+      'SESSION_SECRET environment variable must be set (minimum 32 characters). Refusing to start without a strong secret.'
+    );
+  }
+  return crypto.createHash('sha256').update(`xreply-session:${secret}`).digest('hex');
+}
+
+function isEmailAllowedForSignup(email, db, rootDir = process.cwd()) {
+  if (db.users.length === 0) return true;
+  const normalized = String(email || '').trim().toLowerCase();
+  const invites = Array.isArray(db.invites) ? db.invites : [];
+  if (invites.some((e) => String(e).toLowerCase() === normalized)) return true;
+  const env = loadEnvFile(rootDir);
+  const allowedDomains = String(env.ALLOWED_EMAIL_DOMAINS || '')
+    .split(',')
+    .map((d) => d.trim().toLowerCase().replace(/^@/, ''))
+    .filter(Boolean);
+  const domain = normalized.split('@')[1] || '';
+  return Boolean(domain && allowedDomains.includes(domain));
 }
 
 export function hashPassword(password) {
@@ -116,18 +91,16 @@ function makeInitials(name) {
 }
 
 function ensureAuthDb(rootDir = process.cwd()) {
+  const sessionSecret = getRequiredSessionSecret(rootDir);
   const dbPath = getDbPath(rootDir);
   if (fs.existsSync(dbPath)) {
     try {
       const parsed = JSON.parse(fs.readFileSync(dbPath, 'utf8'));
       if (parsed && Array.isArray(parsed.users) && parsed.sessionSecret) {
         let dirty = enforceHardcodedAdminAccess(parsed);
-        if (isServerlessRuntime()) {
-          const stable = getStableSessionSecret(rootDir);
-          if (parsed.sessionSecret !== stable) {
-            parsed.sessionSecret = stable;
-            dirty = true;
-          }
+        if (parsed.sessionSecret !== sessionSecret) {
+          parsed.sessionSecret = sessionSecret;
+          dirty = true;
         }
         if (dirty) {
           fs.writeFileSync(dbPath, JSON.stringify(parsed, null, 2), 'utf8');
@@ -139,98 +112,11 @@ function ensureAuthDb(rootDir = process.cwd()) {
     }
   }
 
-  const defaultPasswordHash = hashPassword('echo1234');
   const seeded = {
-    sessionSecret: isServerlessRuntime()
-      ? getStableSessionSecret(rootDir)
-      : crypto.randomBytes(32).toString('hex'),
-    nextId: 6,
-    users: [
-      {
-        id: 0,
-        name: 'Lakshan',
-        roleTitle: 'Admin & Approver',
-        role: 'Admin',
-        department: 'Executive',
-        email: 'lakshan@company.io',
-        avatarColor: '#14161a',
-        initials: 'LA',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 5,
-        name: 'Lakshan',
-        roleTitle: 'Admin & Approver',
-        role: 'Admin',
-        department: 'Executive',
-        email: 'lakapple05@gmail.com',
-        avatarColor: '#14161a',
-        initials: 'LA',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 1,
-        name: 'Arun',
-        roleTitle: 'Growth & X Lead',
-        role: 'Member',
-        department: 'Growth',
-        email: 'arun@company.io',
-        avatarColor: '#ff5a26',
-        initials: 'AR',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 2,
-        name: 'Saroj',
-        roleTitle: 'AI Researcher',
-        role: 'Member',
-        department: 'Research',
-        email: 'saroj@company.io',
-        avatarColor: '#0f766e',
-        initials: 'SA',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 3,
-        name: 'Varun',
-        roleTitle: 'Marketing Lead',
-        role: 'Member',
-        department: 'Marketing',
-        email: 'varun@company.io',
-        avatarColor: '#2563eb',
-        initials: 'VA',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-      {
-        id: 4,
-        name: 'Elon',
-        roleTitle: 'Strategy Lead',
-        role: 'Member',
-        department: 'Strategy',
-        email: 'elon@company.io',
-        avatarColor: '#7c3aed',
-        initials: 'EL',
-        twoFactorEnabled: false,
-        active: true,
-        passwordHash: defaultPasswordHash,
-        createdAt: new Date().toISOString(),
-      },
-    ],
+    sessionSecret,
+    nextId: 1,
+    users: [],
+    invites: [],
   };
 
   fs.mkdirSync(path.dirname(dbPath), { recursive: true });
@@ -247,6 +133,22 @@ function saveAuthDb(db, rootDir = process.cwd()) {
 function sanitizeUser(u) {
   const { passwordHash: _ph, ...safe } = u;
   return safe;
+}
+
+function sanitizeMemberList(users, viewer) {
+  if (viewer?.role === 'Admin') {
+    return users.map(sanitizeUser);
+  }
+  return users.map((u) => ({
+    id: u.id,
+    name: u.name,
+    roleTitle: u.roleTitle,
+    role: u.role,
+    department: u.department,
+    avatarColor: u.avatarColor,
+    initials: u.initials,
+    active: u.active !== false,
+  }));
 }
 
 function signSessionToken(userId, secret) {
@@ -471,14 +373,19 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       let user = db.users.find((u) => u.email.toLowerCase() === email);
       const isLockedAdmin = isHardcodedAdminEmail(email);
       if (!user) {
+        if (!isEmailAllowedForSignup(email, db, rootDir)) {
+          redirectErr('Access restricted to invited team members or allowed email domains.');
+          return true;
+        }
         const id = db.nextId++;
         const name = String(profile.name || email.split('@')[0]).trim();
+        const isFirstUser = db.users.length === 0;
         user = {
           id,
           name,
-          roleTitle: isLockedAdmin ? 'Admin & Approver' : 'Team Member',
-          role: isLockedAdmin ? 'Admin' : 'Member',
-          department: isLockedAdmin ? 'Executive' : 'Operations',
+          roleTitle: isFirstUser || isLockedAdmin ? 'Admin & Approver' : 'Team Member',
+          role: isFirstUser || isLockedAdmin ? 'Admin' : 'Member',
+          department: isFirstUser || isLockedAdmin ? 'Executive' : 'Operations',
           email,
           avatarColor: AVATAR_COLORS[id % AVATAR_COLORS.length],
           initials: makeInitials(name),
@@ -517,13 +424,19 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
   if (pathname === '/api/auth/me' && req.method === 'GET') {
     const user = getSessionUser(req, db);
     if (!user) {
-      sendJsonWithCookie(res, 200, { authenticated: false, user: null, members: [] });
+      sendJsonWithCookie(res, 200, {
+        authenticated: false,
+        needsSetup: db.users.length === 0,
+        user: null,
+        members: [],
+      });
       return true;
     }
     sendJsonWithCookie(res, 200, {
       authenticated: true,
+      needsSetup: false,
       user: sanitizeUser(user),
-      members: db.users.map(sanitizeUser),
+      members: sanitizeMemberList(db.users, user),
     });
     return true;
   }
@@ -558,7 +471,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       sendJsonWithCookie(
         res,
         200,
-        { authenticated: true, user: sanitizeUser(user), members: db.users.map(sanitizeUser) },
+        { authenticated: true, needsSetup: false, user: sanitizeUser(user), members: sanitizeMemberList(db.users, user) },
         makeSessionCookie(token)
       );
     } catch (err) {
@@ -587,8 +500,14 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         sendJsonWithCookie(res, 400, { error: 'Valid full name and email are required.' });
         return true;
       }
-      if (password.length < 6) {
-        sendJsonWithCookie(res, 400, { error: 'Password must be at least 6 characters.' });
+      if (!isEmailAllowedForSignup(email, db, rootDir)) {
+        sendJsonWithCookie(res, 403, {
+          error: 'Account registration is invite-only. Ask an Admin to add your account.',
+        });
+        return true;
+      }
+      if (password.length < 8) {
+        sendJsonWithCookie(res, 400, { error: 'Password must be at least 8 characters.' });
         return true;
       }
       if (db.users.some((u) => u.email.toLowerCase() === email)) {
@@ -597,12 +516,13 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       }
 
       const id = db.nextId++;
+      const isFirstAdmin = db.users.length === 0;
       const newUser = {
         id,
         name,
-        roleTitle: roleTitle || 'Team Member',
-        role: db.users.length === 0 || isHardcodedAdminEmail(email) ? 'Admin' : 'Member',
-        department: String(body.department || 'Operations').trim(),
+        roleTitle: isFirstAdmin ? 'Admin & Approver' : roleTitle || 'Team Member',
+        role: isFirstAdmin || isHardcodedAdminEmail(email) ? 'Admin' : 'Member',
+        department: isFirstAdmin ? 'Executive' : String(body.department || 'Operations').trim(),
         email,
         avatarColor: AVATAR_COLORS[id % AVATAR_COLORS.length],
         initials: makeInitials(name),
@@ -618,7 +538,12 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       sendJsonWithCookie(
         res,
         201,
-        { authenticated: true, user: sanitizeUser(newUser), members: db.users.map(sanitizeUser) },
+        {
+          authenticated: true,
+          needsSetup: false,
+          user: sanitizeUser(newUser),
+          members: sanitizeMemberList(db.users, newUser),
+        },
         makeSessionCookie(token)
       );
     } catch (err) {
@@ -640,7 +565,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
   }
 
   if (pathname === '/api/members' && req.method === 'GET') {
-    sendJsonWithCookie(res, 200, { members: db.users.map(sanitizeUser) });
+    sendJsonWithCookie(res, 200, { members: sanitizeMemberList(db.users, sessionUser) });
     return true;
   }
 

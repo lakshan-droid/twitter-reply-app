@@ -179,6 +179,7 @@ export function App() {
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(TEAM_MEMBERS);
   const [authChecking, setAuthChecking] = useState(true);
+  const [needsSetup, setNeedsSetup] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('echo-theme') === 'dark';
@@ -210,7 +211,7 @@ export function App() {
 
   const [toast, setToast] = useState<string | null>(null);
   const [isFetchingLive, setIsFetchingLive] = useState(false);
-  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(true);
+  const [autoRefreshEnabled, setAutoRefreshEnabled] = useState(false);
   const [fetchIntervalSec, setFetchIntervalSec] = useState<number>(() => {
     const val = Number(localStorage.getItem('xreply-fetch-interval-sec') || 1800);
     return val >= 15 ? val : 1800;
@@ -349,6 +350,7 @@ export function App() {
 
     getSession()
       .then((res) => {
+        setNeedsSetup(Boolean(res.needsSetup));
         if (res.authenticated && res.user) {
           setTeamMembers(res.members.length ? res.members : TEAM_MEMBERS);
           setActorId(res.user.id);
@@ -388,7 +390,9 @@ export function App() {
     const onFocus = () => refreshXStatus();
     window.addEventListener('focus', onFocus);
     const statusInterval = setInterval(refreshXStatus, 30_000);
-    void handleRefreshUsage();
+    if (actor.role === 'Admin') {
+      void handleRefreshUsage();
+    }
 
     fetchWorkspaceState()
       .then(async (ws) => {
@@ -973,6 +977,10 @@ export function App() {
     silent = false,
     trigger: FetchLogEntry['trigger'] = silent ? 'Auto' : 'Manual'
   ) => {
+    if (actor.role !== 'Admin') {
+      if (!silent) notify('Only Admin can trigger X API fetches.');
+      return;
+    }
     if (isFetchingLive) return;
     setIsFetchingLive(true);
     try {
@@ -1071,9 +1079,9 @@ export function App() {
     }
   };
 
-  // Automatic UTC-aligned 30m live tweet refresh (shared across all browsers/users via Supabase)
+  // Automatic UTC-aligned 30m live tweet refresh (Admin-only, started via button)
   useEffect(() => {
-    if (!isAuthenticated || !autoRefreshEnabled) return;
+    if (!isAuthenticated || !autoRefreshEnabled || actor.role !== 'Admin') return;
     const slotMs = fetchIntervalSec * 1000;
     let timerId: ReturnType<typeof setTimeout> | null = null;
     let cancelled = false;
@@ -1165,6 +1173,7 @@ export function App() {
   if (!isAuthenticated) {
     return (
       <AuthScreen
+        needsSetup={needsSetup}
         onLogin={({ user, members }) => {
           if (members.length > 0) setTeamMembers(members);
           setActorId(user.id);
@@ -1424,7 +1433,13 @@ export function App() {
             onFetchLivePosts={() => void handleFetchLivePosts()}
             isFetchingLive={isFetchingLive}
             autoRefreshEnabled={autoRefreshEnabled}
-            onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
+            onToggleAutoRefresh={() => {
+              if (actor.role !== 'Admin') {
+                notify('Only Admin can start or pause X API fetching.');
+                return;
+              }
+              setAutoRefreshEnabled((v) => !v);
+            }}
             fetchIntervalSec={fetchIntervalSec}
             nextFetchAtMs={nextFetchAtMs}
             nowMs={nowMs}
@@ -1616,7 +1631,13 @@ export function App() {
               }}
               nextFetchAtMs={nextFetchAtMs}
               autoRefreshEnabled={autoRefreshEnabled}
-              onToggleAutoRefresh={() => setAutoRefreshEnabled((v) => !v)}
+              onToggleAutoRefresh={() => {
+              if (actor.role !== 'Admin') {
+                notify('Only Admin can start or pause X API fetching.');
+                return;
+              }
+              setAutoRefreshEnabled((v) => !v);
+            }}
               isFetchingLive={isFetchingLive}
               onFetchNow={() => void handleFetchLivePosts(selectedTopic, undefined, false, 'Manual')}
               nowMs={nowMs}

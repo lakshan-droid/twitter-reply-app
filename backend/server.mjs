@@ -7,6 +7,7 @@ import {
   authenticateRequest,
   checkRateLimit,
   getClientIp,
+  getRequiredSessionSecret,
   handleAuthRequest,
 } from './auth.mjs';
 import {
@@ -15,6 +16,7 @@ import {
   syncWorkspaceState,
 } from './workspaceStore.mjs';
 import {
+  enforceReplyPolicy,
   ensureXAccountsLoaded,
   fetchRegionalTrends,
   fetchViralPosts,
@@ -22,6 +24,7 @@ import {
   getXApiConfigStatus,
   handleXOAuth2Callback,
   postTweetReply,
+  recordPostedReplyPolicyLog,
   removeXAccount,
   startXOAuth2,
   verifyAndSaveXUserTokens,
@@ -78,6 +81,13 @@ function readJsonBody(req) {
 }
 
 export async function handleXApiRequest(req, res) {
+  try {
+    getRequiredSessionSecret();
+  } catch (err) {
+    sendJson(res, 500, { error: err?.message || 'SESSION_SECRET is not configured.' });
+    return true;
+  }
+
   if (await handleAuthRequest(req, res, readJsonBody)) {
     return true;
   }
@@ -124,7 +134,14 @@ export async function handleXApiRequest(req, res) {
     if (url.pathname === '/api/workspace/sync' && req.method === 'POST') {
       try {
         const body = await readJsonBody(req);
-        const result = await syncWorkspaceState(body);
+        if (
+          sessionUser.role !== 'Admin' &&
+          (body.adminSettings || body.thresholds || body.watchlist || body.cursors)
+        ) {
+          sendJson(res, 403, { error: 'Only Admin can modify workspace settings, thresholds, or watchlist.' });
+          return true;
+        }
+        const result = await syncWorkspaceState(body, process.cwd(), sessionUser);
         sendJson(res, 200, result);
       } catch (err) {
         sendJson(res, 500, { error: err?.message || 'Failed to sync workspace state' });
@@ -166,13 +183,16 @@ export async function handleXApiRequest(req, res) {
         '/api/x/oauth/start',
         '/api/x/connect-tokens',
         '/api/x/reply',
+        '/api/x/usage',
+        '/api/x/viral',
+        '/api/x/trends',
       ]);
       if (
         (adminOnlyPaths.has(url.pathname) || url.pathname.startsWith('/api/x/accounts/')) &&
         sessionUser.role !== 'Admin'
       ) {
         sendJson(res, 403, {
-          error: 'Only Admin (Lakshan) can manage or post from the official company X account.',
+          error: 'Only Admin can manage X accounts, trigger paid X fetches, or post replies.',
         });
         return true;
       }
@@ -309,12 +329,23 @@ export async function handleXApiRequest(req, res) {
 
   if (url.pathname === '/api/x/reply' && req.method === 'POST') {
     try {
+      const approverUser = authenticateRequest(req);
       const body = await readJsonBody(req);
+      await enforceReplyPolicy({
+        text: body.text,
+        inReplyToTweetId: body.inReplyToTweetId,
+        approverUser,
+      });
       const result = await postTweetReply({
         text: body.text,
         inReplyToTweetId: body.inReplyToTweetId,
         mode: body.mode || 'reply',
         accountUsername: body.accountUsername || '',
+      });
+      await recordPostedReplyPolicyLog({
+        text: body.text,
+        inReplyToTweetId: body.inReplyToTweetId,
+        approverUser,
       });
       sendJson(res, 200, result);
     } catch (err) {
@@ -399,6 +430,7 @@ export async function handleXApiRequest(req, res) {
 // Works on Windows too (argv[1] is a C:\ path there, not a file:// URL).
 const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
+  getRequiredSessionSecret();
   const server = http.createServer(async (req, res) => {
     const handled = await handleXApiRequest(req, res);
     if (!handled) {

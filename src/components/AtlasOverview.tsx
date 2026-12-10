@@ -62,7 +62,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   fetchIntervalSec = 1800,
   nextFetchAtMs = 0,
   nowMs = Date.now(),
-  lastSyncedLabel,
+  lastSyncedLabel: _lastSyncedLabel,
   onClaim,
   onRelease,
   onApproveAndPost,
@@ -219,32 +219,34 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               >
                 <Plus size={12} /> Add Tweet Link
               </button>
-              <button
-                type="button"
-                className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
-                style={{ borderRadius: 999, padding: '6px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
-                onClick={onToggleAutoRefresh}
-                title={`Automatically fetch new viral X posts every ${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`}`}
-              >
-                <span
-                  style={{
-                    width: 7,
-                    height: 7,
-                    borderRadius: '50%',
-                    background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
-                    display: 'inline-block',
-                  }}
-                />
-                {autoRefreshEnabled
-                  ? (() => {
-                      const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
-                      const mins = Math.floor(secLeft / 60);
-                      const secs = secLeft % 60;
-                      const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-                      return `${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · ${label}`;
-                    })()
-                  : `Auto Off · ${lastSyncedLabel}`}
-              </button>
+              {actor.role === 'Admin' && (
+                <button
+                  type="button"
+                  className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
+                  style={{ borderRadius: 999, padding: '6px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                  onClick={onToggleAutoRefresh}
+                  title={`Admin: click to ${autoRefreshEnabled ? 'pause' : 'start'} 30m auto-fetch`}
+                >
+                  <span
+                    style={{
+                      width: 7,
+                      height: 7,
+                      borderRadius: '50%',
+                      background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
+                      display: 'inline-block',
+                    }}
+                  />
+                  {autoRefreshEnabled
+                    ? (() => {
+                        const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
+                        const mins = Math.floor(secLeft / 60);
+                        const secs = secLeft % 60;
+                        const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
+                        return `${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · ${label}`;
+                      })()
+                    : 'Start Auto Fetch'}
+                </button>
+              )}
             </div>
             <button
               type="button"

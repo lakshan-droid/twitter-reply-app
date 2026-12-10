@@ -76,7 +76,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
   fetchIntervalSec = 1800,
   onChangeFetchIntervalSec,
   nextFetchAtMs = 0,
-  autoRefreshEnabled = true,
+  autoRefreshEnabled = false,
   onToggleAutoRefresh,
   isFetchingLive = false,
   onFetchNow,

@@ -2,6 +2,7 @@ import { TeamMember, UserRole } from '../types';
 
 export interface AuthResponse {
   authenticated: boolean;
+  needsSetup?: boolean;
   user: TeamMember | null;
   members: TeamMember[];
 }

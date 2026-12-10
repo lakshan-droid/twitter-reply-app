@@ -4,11 +4,12 @@ import { TeamMember } from '../types';
 import { loginWithEmail, signupMember } from '../utils/authClient';
 
 interface AuthScreenProps {
+  needsSetup?: boolean;
   onLogin: (payload: { user: TeamMember; members: TeamMember[] }) => void;
 }
 
-export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
-  const [mode, setMode] = useState<'login' | 'signup'>('login');
+export const AuthScreen: React.FC<AuthScreenProps> = ({ needsSetup = false, onLogin }) => {
+  const [mode, setMode] = useState<'login' | 'signup'>(needsSetup ? 'signup' : 'login');
   const [name, setName] = useState('');
   const [roleTitle, setRoleTitle] = useState('');
   const [email, setEmail] = useState('');
@@ -93,12 +94,18 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ onLogin }) => {
         </div>
 
         <h1 style={{ margin: '0 0 6px', fontSize: 22, fontWeight: 750, letterSpacing: '-0.4px' }}>
-          {mode === 'login' ? 'Sign in to Echo' : 'Create team account'}
+          {needsSetup
+            ? 'Set up Primary Admin'
+            : mode === 'login'
+            ? 'Sign in to Echo'
+            : 'Create team account'}
         </h1>
         <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--muted)' }}>
-          {mode === 'login'
+          {needsSetup
+            ? 'First-time setup: create the initial Admin account with your own password (8+ characters).'
+            : mode === 'login'
             ? 'Enter your work email and password to access your team workspace.'
-            : 'Register a real team member account.'}
+            : 'Register an invited team account (8+ character password).'}
         </p>
 
         <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>

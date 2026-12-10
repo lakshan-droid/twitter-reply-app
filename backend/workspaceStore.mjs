@@ -64,18 +64,24 @@ export async function getWorkspaceState(rootDir = process.cwd()) {
   };
 }
 
-export async function syncWorkspaceState(body, rootDir = process.cwd()) {
+export async function syncWorkspaceState(body, rootDir = process.cwd(), actor = null) {
   const ready = await isSupabaseReady(rootDir);
   if (!ready) {
     return { storage: 'local', synced: false };
   }
 
+  const isAdmin = actor?.role === 'Admin';
   const tasks = [];
 
   if (Array.isArray(body.posts) && body.posts.length > 0) {
     const seenUrls = new Set();
     const postPayload = [];
     for (const p of body.posts.slice(0, 250)) {
+      if (!isAdmin && actor) {
+        if (p.ownerId !== actor.id || !['Claimed', 'Pending approval'].includes(p.status)) {
+          continue;
+        }
+      }
       const urlKey = String(p.tweetUrl || '').toLowerCase();
       if (!urlKey || seenUrls.has(urlKey)) continue;
       seenUrls.add(urlKey);
@@ -105,7 +111,7 @@ export async function syncWorkspaceState(body, rootDir = process.cwd()) {
     }
   }
 
-  if (Array.isArray(body.watchlist) && body.watchlist.length > 0) {
+  if (isAdmin && Array.isArray(body.watchlist) && body.watchlist.length > 0) {
     const wlPayload = body.watchlist.map((w) => ({
       id: w.id,
       handle: w.handle,
@@ -170,21 +176,21 @@ export async function syncWorkspaceState(body, rootDir = process.cwd()) {
   }
 
   const kvEntries = [];
-  if (body.adminSettings) {
+  if (isAdmin && body.adminSettings) {
     kvEntries.push({
       key: 'admin_settings',
       value: body.adminSettings,
       updated_at: new Date().toISOString(),
     });
   }
-  if (body.thresholds) {
+  if (isAdmin && body.thresholds) {
     kvEntries.push({
       key: 'thresholds',
       value: body.thresholds,
       updated_at: new Date().toISOString(),
     });
   }
-  if (body.cursors) {
+  if (isAdmin && body.cursors) {
     kvEntries.push({
       key: 'sync_cursors',
       value: body.cursors,
