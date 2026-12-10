@@ -7,6 +7,7 @@ dist/
 backend/auth-db.json
 backend/x-accounts.json
 backend/daily-spend.json
+backend/raw-x-archive.jsonl
 !.env.example
 # engine database (local SQLite mode; contains team data)
 backend/data/

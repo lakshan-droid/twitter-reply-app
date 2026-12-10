@@ -81,9 +81,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
   activePostId,
   onOpenPost,
   onOpenAddModal,
-  onFetchLivePosts,
-  isFetchingLive,
-  isAdmin = false,
+  onFetchLivePosts: _onFetchLivePosts,
+  isFetchingLive: _isFetchingLive,
+  isAdmin: _isAdmin = false,
   searchTagQuery,
   onChangeSearchTagQuery,
   onNotify,
@@ -203,12 +203,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
             aria-label="Viral AI search tag"
             className="btn"
             style={{ width: 155, textAlign: 'left', fontWeight: 500, cursor: 'text' }}
-            placeholder="Custom tag (optional)"
+            placeholder="Filter keyword..."
             value={searchTagQuery}
             onChange={(e) => onChangeSearchTagQuery(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') onFetchLivePosts();
-            }}
           />
           <button
             type="button"
@@ -240,17 +237,6 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <Download size={14} /> CSV
           </button>
-          {isAdmin && (
-            <button
-              type="button"
-              className="btn"
-              onClick={onFetchLivePosts}
-              disabled={isFetchingLive}
-              title="Admin-only: fetch live X posts now"
-            >
-              {isFetchingLive ? 'Fetching X...' : 'Fetch X Posts'}
-            </button>
-          )}
           <button type="button" className="btn dark" onClick={onOpenAddModal}>
             <Plus size={14} /> Add Post Link
           </button>
@@ -351,12 +337,10 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <table className="data-table">
               <thead>
                 <tr>
-                  <th style={{ width: 40 }}></th>
-                  <th>Author &amp; Post</th>
-                  <th>Topics</th>
-                  <th>Source</th>
-                  <th title="Engine's predicted chance this post goes viral">Viral chance</th>
-                  <th>Posted</th>
+                  <th style={{ width: 36 }}></th>
+                  <th>Post</th>
+                  <th>Topic</th>
+                  <th title="Engine's predicted chance this post goes viral">Viral</th>
                   <th>Engagement</th>
                   <th>Status</th>
                   <th>Assignee</th>
@@ -383,12 +367,17 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           style={{ accentColor: 'var(--coral)', width: 15, height: 15, cursor: 'pointer' }}
                         />
                       </td>
-                      <td style={{ maxWidth: 340 }}>
-                        <div style={{ fontWeight: 700, fontSize: 13 }}>
-                          {post.authorName}{' '}
-                          <span style={{ fontWeight: 500, color: 'var(--muted)' }}>
-                            {post.handle}
+                      <td style={{ maxWidth: 360 }}>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
+                          <span>{post.authorName}</span>
+                          <span style={{ fontWeight: 500, fontSize: 11.5, color: 'var(--muted)' }}>
+                            · {post.timeAgo}
                           </span>
+                          {post.source === 'Watchlist' && (
+                            <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--coral)' }}>
+                              ★ Watchlist
+                            </span>
+                          )}
                         </div>
                         <div
                           style={{
@@ -403,43 +392,19 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         </div>
                       </td>
                       <td>
-                        <div style={{ display: 'flex', gap: 4, flexWrap: 'wrap' }}>
-                          {post.viralStatus && post.viralStatus !== 'Normal' && (
-                            <span
-                              className={`status-pill ${post.viralStatus === 'Viral' ? 'new' : 'pending'}`}
-                              style={{ fontSize: 10, padding: '2px 7px', fontWeight: 800 }}
-                            >
-                              {post.viralStatus.toUpperCase()}
-                            </span>
-                          )}
-                          {post.subtopic && (
-                            <span className="cat-pill" style={{ background: 'rgba(255, 90, 38, 0.12)', color: 'var(--coral)' }}>
-                              {post.subtopic}
-                            </span>
-                          )}
-                          {post.categories.map((cat) => (
-                            <span key={cat} className="cat-pill">
-                              {cat}
-                            </span>
-                          ))}
-                        </div>
-                      </td>
-                      <td style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        <div>{post.source}</div>
-                        {(post.priority === 'High' || post.source === 'Watchlist') && (
-                          <span
-                            className="status-pill new"
-                            style={{ marginTop: 4, display: 'inline-block', fontSize: 10, padding: '2px 7px' }}
-                          >
-                            HIGH PRIORITY
-                          </span>
-                        )}
+                        <span
+                          className="cat-pill"
+                          style={{
+                            background: 'rgba(255, 90, 38, 0.12)',
+                            color: 'var(--coral)',
+                            whiteSpace: 'nowrap',
+                          }}
+                        >
+                          {post.subtopic || post.categories[0] || 'AI'}
+                        </span>
                       </td>
                       <td>
                         <ViralChance post={post} threshold={viralThreshold} />
-                      </td>
-                      <td>
-                        <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{post.timeAgo}</span>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--ink-secondary)', whiteSpace: 'nowrap' }}>
                         {formatCompactNumber(post.likes)} ♥ ·{' '}

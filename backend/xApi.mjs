@@ -1763,6 +1763,7 @@ export async function fetchViralPosts({
   const existingSet = new Set(existingUrls.map((u) => u.toLowerCase()));
   let totalReadCount = 0;
   const allPosts = [];
+  const rawArchiveItems = [];
   const queriesUsed = [];
   let nextWatchlistSinceId = watchlistSinceId || null;
   let nextKeywordSinceId = keywordSinceId || null;
@@ -1788,6 +1789,15 @@ export async function fetchViralPosts({
         sinceId: watchlistSinceId,
       });
       totalReadCount += wlRes.tweets.length;
+      for (const t of wlRes.tweets) {
+        rawArchiveItems.push({
+          id: t.id,
+          source: 'Watchlist',
+          created_at: t.created_at,
+          text: t.text,
+          metrics: t.public_metrics,
+        });
+      }
       if (wlRes.newestId) {
         nextWatchlistSinceId = maxTweetId(nextWatchlistSinceId, wlRes.newestId);
       }
@@ -1867,6 +1877,15 @@ export async function fetchViralPosts({
 
   for (const kwRes of kwResponses) {
     totalReadCount += kwRes.tweets.length;
+    for (const t of kwRes.tweets) {
+      rawArchiveItems.push({
+        id: t.id,
+        source: kwRes.topicName || topic,
+        created_at: t.created_at,
+        text: t.text,
+        metrics: t.public_metrics,
+      });
+    }
     if (kwRes.newestId) {
       nextKeywordSinceId = maxTweetId(nextKeywordSinceId, kwRes.newestId);
     }
@@ -1892,6 +1911,31 @@ export async function fetchViralPosts({
 
   const durationMs = Date.now() - startedAt;
   const budgetAfter = await recordDailySpendAsync(totalReadCount, rootDir);
+
+  // Archive raw X API JSON responses (lightweight ~1KB/tweet) so every paid read is preserved
+  if (rawArchiveItems.length > 0) {
+    try {
+      if (!isServerlessRuntime()) {
+        const archivePath = path.join(getRuntimeDataDir(rootDir), 'raw-x-archive.jsonl');
+        const lines = rawArchiveItems.map((item) => JSON.stringify(item)).join('\n') + '\n';
+        fs.appendFileSync(archivePath, lines, 'utf8');
+      }
+      if (await isSupabaseReady(rootDir)) {
+        const existingRows = await sbRequest('echo_kv_state?key=eq.raw_x_archive&select=value', { rootDir });
+        const prevItems = Array.isArray(existingRows?.[0]?.value) ? existingRows[0].value : [];
+        const seenIds = new Set(prevItems.map((x) => x.id));
+        const merged = [...rawArchiveItems.filter((x) => !seenIds.has(x.id)), ...prevItems].slice(0, 500);
+        await sbRequest('echo_kv_state?on_conflict=key', {
+          method: 'POST',
+          prefer: 'resolution=merge-duplicates',
+          body: [{ key: 'raw_x_archive', value: merged, updated_at: new Date().toISOString() }],
+          rootDir,
+        });
+      }
+    } catch {
+      // non-fatal archive write
+    }
+  }
 
   return {
     posts: allPosts,
