@@ -199,7 +199,7 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
     return sendJson(res, 404, { error: 'Not found' });
   } catch (err) {
     const status = typeof err?.status === 'number' ? err.status : 500;
-    if (status >= 500) console.error('[engine]', err);
+    if (status >= 500 && err?.code !== 'ENGINE_NOT_CONFIGURED') console.error('[engine]', err);
     return sendJson(res, status, { error: err?.message || 'Engine request failed', ...(err?.code ? { code: err.code } : {}) });
   }
 }
