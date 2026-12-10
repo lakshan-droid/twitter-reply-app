@@ -140,8 +140,20 @@ export const NewsSignalsView: React.FC<NewsSignalsViewProps> = ({ posts, isAdmin
     }
   };
 
-  const visible = useMemo(() => (onlyHot ? stories.filter((s) => s.hot) : stories), [stories, onlyHot]);
-  const hotCount = stories.filter((s) => s.hot).length;
+  const uniqueStories = useMemo(() => {
+    const byTitle = new Map<string, NewsStory>();
+    for (const s of stories) {
+      const key = String(s.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() || String(s.id);
+      const prev = byTitle.get(key);
+      if (!prev || s.items.length > prev.items.length || (s.items.length === prev.items.length && s.heat > prev.heat)) {
+        byTitle.set(key, s);
+      }
+    }
+    return Array.from(byTitle.values());
+  }, [stories]);
+
+  const visible = useMemo(() => (onlyHot ? uniqueStories.filter((s) => s.hot) : uniqueStories), [uniqueStories, onlyHot]);
+  const hotCount = uniqueStories.filter((s) => s.hot).length;
   const failing = sources.filter((s) => s.enabled && s.lastError).length;
 
   return (

@@ -227,7 +227,7 @@ export async function listStories({ hours = 48, limit = 60 } = {}, rootDir = pro
       byStory.get(k).push({ title: i.title, url: i.url, publishedAt: i.published_at || i.fetched_at, score: i.native_score === null ? null : Number(i.native_score), source: i.source, official: Boolean(Number(i.official)) });
     }
   }
-  return stories.map((s) => ({
+  const mapped = stories.map((s) => ({
     id: Number(s.id),
     title: s.title,
     keywords: parseJson(s.keywords, []),
@@ -244,6 +244,20 @@ export async function listStories({ hours = 48, limit = 60 } = {}, rootDir = pro
     xCheckedAt: s.x_checked_at,
     xFound: s.x_found === null ? null : Number(s.x_found),
   }));
+
+  const deduped = new Map();
+  for (const s of mapped) {
+    const key = String(s.title || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim() || String(s.id);
+    const existing = deduped.get(key);
+    if (!existing) {
+      deduped.set(key, s);
+      continue;
+    }
+    if (s.items.length > existing.items.length || (s.items.length === existing.items.length && s.heat > existing.heat)) {
+      deduped.set(key, s);
+    }
+  }
+  return Array.from(deduped.values());
 }
 
 export async function dismissStory(id, rootDir = process.cwd()) {
