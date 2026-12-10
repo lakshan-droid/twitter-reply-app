@@ -239,6 +239,11 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
         m.bookmarks || 0,
         m.views || 0
       );
+      // Access raw directly: mapped posts keep it out of browser JSON responses.
+      if (m.raw) {
+        await t.run('UPDATE engine_posts SET raw = ? WHERE id = ?',
+          JSON.stringify({ ...m.raw, fetchedAt: now }), postId);
+      }
       ids.push(postId);
     }
   });

@@ -482,21 +482,41 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Automatic background verification for any drafted X hand-offs (on tab focus + every 15s)
+  // Keep the throttle across effect restarts caused by feed updates.
+  const handoffVerifyRef = React.useRef({ lastAt: 0, running: false });
+  // The hand-off audit id contains the original opening timestamp.
+  // Unknown/old opening times are deliberately not polled.
   useEffect(() => {
-    const pendingVerify = posts.filter((p) => Boolean(p.intentUrl) && p.status !== 'Replied');
+    const openedAt = new Map<number, number>();
+    for (const event of auditEvents) {
+      if (event.action !== 'Opened X hand-off (kept in Drafts until posted)') continue;
+      const id = Number(event.target.match(/\(#(\d+)\)/)?.[1]);
+      const at = Number(event.id.match(/^aud-(\d+)-/)?.[1]);
+      if (id && at && at > (openedAt.get(id) || 0)) openedAt.set(id, at);
+    }
+    const isRecent = (id: number) => {
+      const age = Date.now() - (openedAt.get(id) || 0);
+      return age >= 0 && age < 30 * 60_000;
+    };
+    const pendingVerify = posts.filter((p) => Boolean(p.intentUrl) && p.status !== 'Replied' && isRecent(p.id));
     if (pendingVerify.length === 0) return;
 
     let cancelled = false;
     const runAutoVerify = async () => {
-      if (cancelled) return;
+      const recent = pendingVerify.filter((p) => isRecent(p.id));
+      if (!recent.length) { clearInterval(interval); return; }
+      const throttle = handoffVerifyRef.current;
+      if (cancelled || throttle.running || Date.now() - throttle.lastAt < 60_000) return;
+      throttle.lastAt = Date.now();
+      throttle.running = true;
       try {
-        const items = pendingVerify.map((p) => {
+        const items = recent.map((p) => {
           const m = p.tweetUrl.match(/\/status\/(\d+)/);
           return {
             id: p.id,
             inReplyToTweetId: p.xPostId || (m ? m[1] : undefined),
             expectedText: p.draftText || '',
+            handoffOpenedAt: new Date(openedAt.get(p.id)!).toISOString(),
           };
         });
         const res = await verifyRepliesBatchOnX({
@@ -537,6 +557,8 @@ export function App() {
         notify(`Auto-verified ${verifiedMap.size} live ${verifiedMap.size === 1 ? 'reply' : 'replies'} on X!`);
       } catch {
         // silent background retry
+      } finally {
+        handoffVerifyRef.current.running = false;
       }
     };
 
@@ -553,7 +575,8 @@ export function App() {
     document.addEventListener('visibilitychange', onVisibility);
     const interval = setInterval(() => {
       void runAutoVerify();
-    }, 15000);
+    }, 60_000);
+    void runAutoVerify();
 
     return () => {
       cancelled = true;
@@ -561,7 +584,7 @@ export function App() {
       document.removeEventListener('visibilitychange', onVisibility);
       clearInterval(interval);
     };
-  }, [posts, xAccountStatus?.connectedUsername]);
+  }, [posts, auditEvents, xAccountStatus?.connectedUsername]);
 
   // ⌘K shortcut
   useEffect(() => {

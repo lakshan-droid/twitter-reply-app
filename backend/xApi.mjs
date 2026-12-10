@@ -60,7 +60,7 @@ export const CRYPTO_AI_TOPICS = [
 
 export const ALL_23_TOPICS = [...AI_TOPICS, ...CRYPTO_AI_TOPICS];
 
-const TOPIC_QUERIES = {
+export const TOPIC_QUERIES = {
   All: '(("claude code" OR codex OR "vibe coding" OR "ai agent" OR OpenClaw OR MCP OR LMArena OR "ARC-AGI" OR "SWE-bench") OR (x402 OR "Nous Research" OR "uncensored ai" OR "open weights")) -is:retweet -is:reply lang:en',
   // Tab 1: AI (12 topics)
   'Benchmarks / evals': '(LMArena OR "ARC-AGI" OR "SWE-bench" OR GPQA OR HLE OR benchmark OR evals OR SOTA) -is:retweet -is:reply lang:en',
@@ -95,6 +95,72 @@ const TOPIC_QUERIES = {
   'Uncensored AI': '("uncensored ai" OR "open weights" OR "local LLM" OR Qwen OR DeepSeek OR Llama OR VeniceAI) -is:retweet -is:reply lang:en',
   Web3: '(x402 OR "ERC-8004" OR "Nous Research" OR Aethir OR Bittensor OR Virtuals OR aixbt OR Solana OR Base) -is:retweet -is:reply lang:en',
 };
+
+const KEYWORD_SUFFIX = ' -is:retweet -is:reply lang:en';
+const keywordCursorsInMemory = new Map();
+const queryKey = (query) => crypto.createHash('sha256').update(query).digest('hex');
+
+// Pack whole term groups so nested AND/OR expressions keep their meaning.
+export function buildMergedTopicQueries() {
+  const groups = ALL_23_TOPICS.map((name) => TOPIC_QUERIES[name].slice(0, -KEYWORD_SUFFIX.length))
+    .sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
+  const capacity = 512 - KEYWORD_SUFFIX.length - 2 + 4;
+  const lowerBound = Math.ceil(groups.reduce((n, g) => n + g.length + 4, 0) / capacity);
+  for (let count = lowerBound; count <= groups.length; count += 1) {
+    const bins = Array.from({ length: count }, () => ({ size: 0, groups: [] }));
+    const pack = (index) => {
+      if (index === groups.length) return true;
+      const group = groups[index];
+      const seenSizes = new Set();
+      for (const bin of bins) {
+        if (seenSizes.has(bin.size) || bin.size + group.length + 4 > capacity) continue;
+        seenSizes.add(bin.size);
+        bin.size += group.length + 4;
+        bin.groups.push(group);
+        if (pack(index + 1)) return true;
+        bin.groups.pop();
+        bin.size -= group.length + 4;
+        if (!bin.size) break;
+      }
+      return false;
+    };
+    if (pack(0)) return bins.map((bin) => `(${bin.groups.join(' OR ')})${KEYWORD_SUFFIX}`);
+  }
+  throw new Error('A topic query exceeds the X query limit');
+}
+
+async function loadSyncCursors(rootDir) {
+  let cursors = {};
+  try {
+    if (await isSupabaseReady(rootDir)) {
+      const rows = await sbRequest('echo_kv_state?key=eq.sync_cursors&select=value', { rootDir });
+      cursors = rows?.[0]?.value || {};
+    }
+  } catch {
+    // Local development and temporary Supabase outages keep process-local cursors.
+  }
+  const keywordCursors = { ...(cursors.keywordCursors || {}) };
+  for (const [key, id] of Object.entries(keywordCursorsInMemory.get(rootDir) || {})) {
+    keywordCursors[key] = maxTweetId(keywordCursors[key], id);
+  }
+  return { ...cursors, keywordCursors };
+}
+
+async function saveKeywordCursors(updates, rootDir) {
+  const cursors = await loadSyncCursors(rootDir);
+  for (const [key, id] of Object.entries(updates)) {
+    cursors.keywordCursors[key] = maxTweetId(cursors.keywordCursors[key], id);
+  }
+  keywordCursorsInMemory.set(rootDir, cursors.keywordCursors);
+  try {
+    if (await isSupabaseReady(rootDir)) {
+      await sbRequest('echo_kv_state?on_conflict=key', { method: 'POST', prefer: 'resolution=merge-duplicates',
+        body: [{ key: 'sync_cursors', value: cursors, updated_at: new Date().toISOString() }], rootDir });
+    }
+  } catch {
+    // The memory copy still prevents repeats within this process.
+  }
+}
 
 const AVATAR_TONES = ['coral', 'slate', 'emerald', 'indigo'];
 
@@ -213,15 +279,18 @@ function engagementRank(p) {
 
 // Only for local testing against a fake X server; never set in production.
 const X_API_BASE = (process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
-const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet';
+const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet,referenced_tweets,conversation_id';
 const TWEET_EXPANSIONS = 'author_id,attachments.media_keys';
 
 /** Put each post's media types (photo/video/animated_gif) on the post itself. */
 function attachMediaTypes(payload) {
   const tweets = Array.isArray(payload?.data) ? payload.data : [];
-  const media = new Map((payload?.includes?.media || []).map((m) => [m.media_key, m.type]));
+  const media = new Map((payload?.includes?.media || []).map((m) => [m.media_key, m]));
   for (const t of tweets) {
-    t._mediaTypes = (t.attachments?.media_keys || []).map((k) => media.get(k)).filter(Boolean);
+    const original = { ...t };
+    const list = (t.attachments?.media_keys || []).map((k) => media.get(k)).filter(Boolean);
+    Object.defineProperty(t, '_raw', { value: { tweet: original, media: list } });
+    t._mediaTypes = list.map((m) => m.type);
   }
   return tweets;
 }
@@ -269,6 +338,7 @@ export async function runXSearch({
     const detail = payload?.detail || payload?.title || `X API error (${response.status})`;
     const err = new Error(detail);
     err.status = response.status;
+    err.errors = payload.errors;
     const reset = Number(response.headers.get('x-rate-limit-reset'));
     if (Number.isFinite(reset) && reset > 0) err.retryAt = reset * 1000;
     throw err;
@@ -391,7 +461,7 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
           .slice(0, 2)
           .toUpperCase() || Array.from(handle.replace(/^@/, ''))[0]?.toUpperCase() || 'X';
 
-      return {
+      const post = {
         id: Number(tweet.id.slice(-9)) || Date.now() + idx,
         xPostId: tweet.id,
         authorName,
@@ -436,6 +506,12 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         hashtagCount: (tweet.entities?.hashtags || []).length,
         cashtagCount: (tweet.entities?.cashtags || []).length,
       };
+      Object.defineProperty(post, 'raw', { value: {
+        tweet: tweet._raw?.tweet || tweet,
+        user: usersById.get(tweet.author_id) || null,
+        ...(tweet._raw ? { media: tweet._raw.media } : {}),
+      } });
+      return post;
     })
     .filter(Boolean);
 }
@@ -1299,38 +1375,59 @@ export async function verifyReplyPosted({
   };
 }
 
-export async function verifyRepliesBatch({
-  items = [],
-  username,
-  rootDir = process.cwd(),
-}) {
+const verifyRepliesInMemory = new Map();
+
+export async function verifyRepliesBatch({ items = [], username, rootDir = process.cwd() }) {
   const env = loadEnvFile(rootDir);
-  const handle = (username || env.X_CONNECTED_USERNAME || '').replace(/^@/, '').trim();
-  const token = env.X_API_BEARER_TOKEN || env.X_OAUTH2_ACCESS_TOKEN;
-
+  const handle = (username || env.X_CONNECTED_USERNAME || '').replace(/^@/, '').trim().toLowerCase();
+  const token = cleanEnvToken(env.X_API_BEARER_TOKEN || env.X_OAUTH2_ACCESS_TOKEN);
   if (!token || !handle || !Array.isArray(items) || items.length === 0) {
-    return { username: handle || null, results: [] };
+    return { username: handle || null, results: [], readCount: 0 };
   }
-
-  const params = new URLSearchParams({
-    query: `from:${handle} is:reply`,
-    max_results: '30',
-    'tweet.fields': 'referenced_tweets,conversation_id,created_at,text',
-  });
-
-  const res = await fetch(
-    `https://api.x.com/2/tweets/search/recent?${params.toString()}`,
-    { headers: { Authorization: `Bearer ${token}` } }
-  );
-  const payload = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const detail = payload?.detail || payload?.title || `X verification failed (${res.status})`;
-    const err = new Error(detail);
-    err.status = res.status;
-    throw err;
+  const now = Date.now();
+  const key = `verify:${handle}`;
+  const memoryKey = `${rootDir}:${key}`;
+  const stateKey = `xverify:${handle}`;
+  const { getDb, getState, setState } = await import('./engine/db.mjs');
+  const { gatewaySearch, isOldCursorError } = await import('./engine/xgateway.mjs');
+  let db = null;
+  let previous = verifyRepliesInMemory.get(memoryKey) || {};
+  try {
+    db = await getDb(rootDir);
+    previous = await getState(db, stateKey, previous);
+  } catch {
+    db = null;
+    // Verification remains usable if the engine DB is unavailable on Vercel.
   }
-
-  const tweets = Array.isArray(payload.data) ? payload.data : [];
+  const opened = items.map((item) => new Date(item.handoffOpenedAt).getTime()).filter(Number.isFinite);
+  const oldest = opened.length ? Math.min(...opened) : now - 30 * 60_000;
+  const startTime = Math.min(now - 10_000, Math.max(now - 30 * 60_000, oldest) - 2 * 60_000);
+  let result = { tweets: [], users: [], cached: true };
+  if (db) {
+    result = await gatewaySearch({ key, query: `from:${handle} is:reply`, maxResults: 30,
+      bearerToken: token, category: 'ops', note: 'hand-off verification', startTime }, rootDir);
+  } else if (!previous.at || now - previous.at >= 60_000) {
+    const args = { bearerToken: token, searchQuery: `from:${handle} is:reply`, maxResults: 30,
+      sortOrder: 'recency', sinceId: previous.sinceId || '', startTime };
+    verifyRepliesInMemory.set(memoryKey, { ...previous, at: now });
+    try {
+      result = await runXSearch(args);
+    } catch (err) {
+      if (!args.sinceId || !isOldCursorError(err)) throw err;
+      result = await runXSearch({ ...args, sinceId: '' });
+    }
+    await recordDailySpendAsync(result.tweets.length, rootDir);
+  }
+  const byId = new Map((previous.tweets || []).filter((t) =>
+    new Date(t.created_at).getTime() >= now - 32 * 60_000).map((t) => [t.id, t]));
+  for (const tweet of result.tweets) byId.set(tweet.id, tweet);
+  const tweets = [...byId.values()];
+  const next = { tweets, at: result.cached ? previous.at : now,
+    sinceId: maxTweetId(previous.sinceId, result.newestId) };
+  verifyRepliesInMemory.set(memoryKey, next);
+  if (db && !result.cached) {
+    try { await setState(db, stateKey, next); } catch { /* keep the memory copy */ }
+  }
 
   const results = items.map((item) => {
     const normExpected = String(item.expectedText || '').trim().toLowerCase().slice(0, 40);
@@ -1357,7 +1454,7 @@ export async function verifyRepliesBatch({
     };
   });
 
-  return { username: handle, results };
+  return { username: handle, results, readCount: result.tweets.length };
 }
 
 export const REGION_WOEIDS = {
@@ -1720,6 +1817,7 @@ export async function fetchViralPosts({
         meta: {
           skipped: true,
           fetchedCount: 0,
+          duplicatesInFetch: 0,
           addedCount: 0,
           watchlistCount: 0,
           keywordCount: 0,
@@ -1760,6 +1858,17 @@ export async function fetchViralPosts({
       // non-fatal
     }
   }
+  const syncCursors = await loadSyncCursors(rootDir);
+  const cursorUpdates = {};
+  const { isOldCursorError, recordResult } = await import('./engine/xgateway.mjs');
+  const seenInFetch = new Set();
+  let duplicatesInFetch = 0;
+  const uniqueTweets = (tweets) => tweets.filter((t) => {
+    const id = String(t.id);
+    if (seenInFetch.has(id)) { duplicatesInFetch += 1; return false; }
+    seenInFetch.add(id);
+    return true;
+  });
   const existingSet = new Set(existingUrls.map((u) => u.toLowerCase()));
   let totalReadCount = 0;
   const allPosts = [];
@@ -1789,6 +1898,13 @@ export async function fetchViralPosts({
         sinceId: watchlistSinceId,
       });
       totalReadCount += wlRes.tweets.length;
+      await recordDailySpendAsync(wlRes.tweets.length, rootDir);
+      try {
+        await recordResult({ tweets: wlRes.tweets, category: 'watchlist', endpoint: 'search/recent',
+          note: 'app watchlist fetch', shared: false }, rootDir);
+      } catch {
+        // The app can run without the engine database.
+      }
       for (const t of wlRes.tweets) {
         rawArchiveItems.push({
           id: t.id,
@@ -1802,7 +1918,7 @@ export async function fetchViralPosts({
         nextWatchlistSinceId = maxTweetId(nextWatchlistSinceId, wlRes.newestId);
       }
       const wlMapped = mapTweets({
-        tweets: wlRes.tweets,
+        tweets: uniqueTweets(wlRes.tweets),
         users: wlRes.users,
         source: 'Watchlist',
         priority: 'High',
@@ -1814,7 +1930,7 @@ export async function fetchViralPosts({
     }
   }
 
-  // 2. AI & Crypto x AI Keyword Search (fan out across all 23 topics when topic === 'All')
+  // 2. Merge topic groups to reduce overlapping paid searches.
   const trimmedQ = query.trim();
   const hasOperators = /\b(OR|AND)\b|from:|"|\(/.test(trimmedQ);
   const keywordTopicItems = trimmedQ
@@ -1827,10 +1943,7 @@ export async function fetchViralPosts({
         },
       ]
     : topic === 'All'
-    ? ALL_23_TOPICS.map((name) => ({
-        topicName: name,
-        query: TOPIC_QUERIES[name],
-      }))
+    ? buildMergedTopicQueries().map((query) => ({ topicName: 'All', query }))
     : [{ topicName: topic, query: TOPIC_QUERIES[topic] || TOPIC_QUERIES.All }];
 
   const remainingBudgetReads = Math.floor(
@@ -1844,60 +1957,44 @@ export async function fetchViralPosts({
     throw err;
   }
 
-  const maxAffordableQueries = Math.max(1, Math.floor(remainingBudgetReads / 10));
-  const activeTopicItems = keywordTopicItems.slice(0, maxAffordableQueries);
-
-  const perQueryMax =
-    topic === 'All' && !trimmedQ
-      ? Math.min(100, Math.max(20, Number(maxResults) || 100))
-      : Math.min(100, Math.max(30, Number(maxResults) || 100));
-  const safePerQueryMax = Math.max(
-    10,
-    Math.min(perQueryMax, Math.floor(remainingBudgetReads / Math.max(1, activeTopicItems.length)))
-  );
-
-  // Batch queries in groups of 8 to respect X API rate limits cleanly
-  const kwResponses = [];
-  for (let i = 0; i < activeTopicItems.length; i += 8) {
-    const batch = activeTopicItems.slice(i, i + 8);
-    const batchResults = await Promise.all(
-      batch.map((item) => {
-        queriesUsed.push(item.query);
-        return runXSearch({
-          bearerToken,
-          searchQuery: item.query,
-          maxResults: safePerQueryMax,
-          sortOrder: 'relevancy',
-          sinceId: keywordSinceId,
-        }).then((res) => ({ ...res, topicName: item.topicName }));
-      })
-    );
-    kwResponses.push(...batchResults);
-  }
-
-  for (const kwRes of kwResponses) {
+  const configuredCap = Number(env.X_FETCH_MAX_READS ?? 300);
+  const fetchCap = Number.isFinite(configuredCap) ? Math.max(0, Math.floor(configuredCap)) : 300;
+  const keywordReadCap = Math.max(0, Math.min(fetchCap, remainingBudgetReads - totalReadCount));
+  const activeTopicItems = keywordTopicItems.slice(0, Math.floor(keywordReadCap / 10));
+  const perQueryMax = Math.min(100, Math.max(10, Number(maxResults) || 100),
+    Math.floor(keywordReadCap / Math.max(1, activeTopicItems.length)));
+  for (const item of activeTopicItems) {
+    queriesUsed.push(item.query);
+    const key = queryKey(item.query);
+    const args = { bearerToken, searchQuery: item.query, maxResults: perQueryMax, sortOrder: 'relevancy',
+      sinceId: syncCursors.keywordCursors[key] || (trimmedQ ? keywordSinceId : '') };
+    let kwRes;
+    try {
+      kwRes = await runXSearch(args);
+    } catch (err) {
+      if (!args.sinceId || !isOldCursorError(err)) throw err;
+      kwRes = await runXSearch({ ...args, sinceId: '' });
+    }
     totalReadCount += kwRes.tweets.length;
+    // Charge each successful read even if a later query fails.
+    await recordDailySpendAsync(kwRes.tweets.length, rootDir);
+    try {
+      await recordResult({ tweets: kwRes.tweets, category: 'discovery', endpoint: 'search/recent',
+        note: 'app topic fetch', shared: false }, rootDir);
+    } catch {
+      // The app also works when the engine database is not configured.
+    }
     for (const t of kwRes.tweets) {
-      rawArchiveItems.push({
-        id: t.id,
-        source: kwRes.topicName || topic,
-        created_at: t.created_at,
-        text: t.text,
-        metrics: t.public_metrics,
-      });
+      rawArchiveItems.push({ id: t.id, source: item.topicName || topic, created_at: t.created_at,
+        text: t.text, metrics: t.public_metrics });
     }
     if (kwRes.newestId) {
-      nextKeywordSinceId = maxTweetId(nextKeywordSinceId, kwRes.newestId);
+      cursorUpdates[key] = kwRes.newestId;
+      if (trimmedQ) nextKeywordSinceId = maxTweetId(nextKeywordSinceId, kwRes.newestId);
+      await saveKeywordCursors(cursorUpdates, rootDir);
     }
-    const kwMapped = mapTweets({
-      tweets: kwRes.tweets,
-      users: kwRes.users,
-      source: 'Keyword Search',
-      priority: 'Normal',
-      topic: kwRes.topicName || topic,
-      existingSet,
-      now,
-    });
+    const kwMapped = mapTweets({ tweets: uniqueTweets(kwRes.tweets), users: kwRes.users,
+      source: 'Keyword Search', priority: 'Normal', topic: item.topicName || topic, existingSet, now });
     allPosts.push(...kwMapped);
   }
 
@@ -1910,7 +2007,7 @@ export async function fetchViralPosts({
   });
 
   const durationMs = Date.now() - startedAt;
-  const budgetAfter = await recordDailySpendAsync(totalReadCount, rootDir);
+  const budgetAfter = await getBudgetStatusAsync(rootDir);
 
   // Archive raw X API JSON responses (lightweight ~1KB/tweet) so every paid read is preserved
   if (rawArchiveItems.length > 0) {
@@ -1941,13 +2038,14 @@ export async function fetchViralPosts({
     posts: allPosts,
     meta: {
       fetchedCount: totalReadCount,
+      duplicatesInFetch,
       addedCount: allPosts.length,
       watchlistCount: allPosts.filter((p) => p.source === 'Watchlist').length,
       keywordCount: allPosts.filter((p) => p.source === 'Keyword Search').length,
       readCostUsd: Number((totalReadCount * 0.005).toFixed(3)),
       durationMs,
       dailyBudget: budgetAfter,
-      mode: watchlistSinceId || keywordSinceId ? 'since_id' : '24h_window',
+      mode: watchlistSinceId || keywordSinceId || Object.keys(syncCursors.keywordCursors).length ? 'since_id' : '24h_window',
       nextWatchlistSinceId,
       nextKeywordSinceId,
       nextFetchAtMs: nextUtcFetchAtMs,

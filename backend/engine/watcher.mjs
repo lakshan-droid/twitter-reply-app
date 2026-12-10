@@ -8,11 +8,12 @@
 //   tier C (discovered) hourly       -> "discovery" budget (top 30 only)
 // Up to ~19 accounts share one search ("from:a OR from:b ..."). X bills per post
 // returned, so a check that finds nothing new costs nothing.
-import { allowance, recordReads } from './budget.mjs';
+import { gatewaySearch } from './xgateway.mjs';
+import { allowance } from './budget.mjs';
 import { getDb, getState, nowIso, setState } from './db.mjs';
 import { upsertFetchedPosts } from './posts.mjs';
 import { checkIntervalMin } from './watchlists.mjs';
-import { cleanEnvToken, loadEnvFile, mapTweets, runXSearch } from '../xApi.mjs';
+import { cleanEnvToken, loadEnvFile, mapTweets } from '../xApi.mjs';
 
 /** X's recent-search query limit on the smaller plans. */
 const MAX_QUERY_LEN = 512;
@@ -101,22 +102,25 @@ async function pollGroup(group, tier, token, rootDir) {
       if (pages === 0) return { skipped: 'budget', reads: 0, posts: 0 };
       break;
     }
-    const res = await runXSearch({
+    const res = await gatewaySearch({
+      key: `watcher:${tier}:${group.map((a) => a.handle.toLowerCase()).sort().join(',')}`,
+      category,
+      note: `watcher tier ${tier} - ${group.length} account(s)`,
       bearerToken: token,
-      searchQuery: query,
+      query,
       maxResults: allowed,
       sortOrder: 'recency',
       startTime,
       nextToken,
-    });
+    }, rootDir);
+    if (res.cached) {
+      if (pages === 0) return { skipped: 'cached', reads: 0, posts: 0 };
+      break;
+    }
     pages += 1;
     reads += res.tweets.length;
     tweets.push(...res.tweets);
     users.push(...res.users);
-    await recordReads(
-      { category, reads: res.tweets.length, endpoint: 'search/recent', note: `watcher tier ${tier} · ${group.length} account(s)` },
-      rootDir
-    );
     nextToken = res.nextToken;
   } while (nextToken && pages < MAX_PAGES);
 

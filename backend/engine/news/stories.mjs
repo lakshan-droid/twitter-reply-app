@@ -6,10 +6,11 @@
 //   - for free, against X posts we already have;
 //   - for a few X reads, with one small search, so posts about the news reach the
 //     feed (and get scored) while the story is still young.
-import { allowance, recordReads } from '../budget.mjs';
+import { gatewaySearch } from '../xgateway.mjs';
+import { allowance } from '../budget.mjs';
 import { getDb, inList, nowIso, parseJson } from '../db.mjs';
 import { upsertFetchedPosts } from '../posts.mjs';
-import { cleanEnvToken, loadEnvFile, mapTweets, runXSearch } from '../../xApi.mjs';
+import { cleanEnvToken, loadEnvFile, mapTweets } from '../../xApi.mjs';
 import { keywordHits, splitPublisher, storyTopics } from './text.mjs';
 
 export const HOT_HEAT = 3;
@@ -186,8 +187,9 @@ export async function crossCheckX({ limit = 3, storyId = null, userId = null } =
     if (kws.length < 2) continue;
     if ((await allowance('discovery', 10, rootDir)) < 10) break;
     const query = `${kws.map((k) => (/[^a-z0-9]/.test(k) ? `"${k}"` : k)).join(' ')} -is:retweet -is:reply lang:en`;
-    const res = await runXSearch({ bearerToken: token, searchQuery: query, maxResults: 10, sortOrder: 'relevancy' });
-    await recordReads({ category: 'discovery', reads: res.tweets.length, endpoint: 'search/recent', note: `news cross-check · ${st.title.slice(0, 60)}`, userId }, rootDir);
+    const res = await gatewaySearch({ key: `news:${st.id}`, bearerToken: token, query, maxResults: 10,
+      sortOrder: 'relevancy', category: 'discovery', note: `news cross-check - ${st.title.slice(0, 60)}`, userId }, rootDir);
+    if (res.cached) continue;
     const mapped = mapTweets({
       tweets: res.tweets,
       users: res.users,
@@ -197,7 +199,7 @@ export async function crossCheckX({ limit = 3, storyId = null, userId = null } =
       existingSet: new Set(),
       now: Date.now(),
       applyFilters: false,
-    }).map((p) => ({ ...p, why: `Matches news: ${st.title.slice(0, 120)}` }));
+    }).map((p) => Object.assign(p, { why: `Matches news: ${st.title.slice(0, 120)}` }));
     if (mapped.length) await upsertFetchedPosts(mapped, rootDir);
     await db.run('UPDATE engine_news_stories SET x_checked_at = ?, x_found = ? WHERE id = ?', nowIso(), res.tweets.length, st.id);
     checked += 1;

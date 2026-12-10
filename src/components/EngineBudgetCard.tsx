@@ -54,6 +54,9 @@ export const EngineBudgetCard: React.FC<EngineBudgetCardProps> = ({ budget, sett
             / {budget.cap.toLocaleString()} reads · ${budget.spentUsd.toFixed(2)} of ${budget.capUsd.toFixed(2)}
           </span>
         </div>
+        <p style={{ margin: 0, fontSize: 12, color: 'var(--ink-secondary)' }}>
+          Already-known posts re-bought today: {(budget.duplicatesToday ?? 0).toLocaleString()} (${(budget.wastedUsd ?? 0).toFixed(2)})
+        </p>
         <div className="striped-budget-track">
           <div className="striped-budget-fill" style={{ width: `${pct}%` }} />
         </div>

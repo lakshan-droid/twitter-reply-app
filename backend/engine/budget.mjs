@@ -6,10 +6,14 @@ import { BUDGET_CATEGORIES, getSettings } from './settings.mjs';
 import { getBudgetStatusAsync, recordDailySpendAsync } from '../xApi.mjs';
 
 async function usedToday(db, day) {
-  const rows = await db.all('SELECT category, SUM(reads) AS reads FROM engine_reads WHERE day = ? GROUP BY category', day);
+  const rows = await db.all('SELECT category, SUM(reads) AS reads, SUM(duplicates) AS duplicates FROM engine_reads WHERE day = ? GROUP BY category', day);
   const used = Object.fromEntries(BUDGET_CATEGORIES.map((c) => [c, 0]));
-  for (const r of rows) used[r.category] = (used[r.category] || 0) + Number(r.reads || 0);
-  return used;
+  const duplicates = Object.fromEntries(BUDGET_CATEGORIES.map((c) => [c, 0]));
+  for (const r of rows) {
+    used[r.category] = (used[r.category] || 0) + Number(r.reads || 0);
+    duplicates[r.category] = Number(r.duplicates || 0);
+  }
+  return { used, duplicates };
 }
 
 /** Today's engine budget, overall and per category, limited by the app's daily cap too. */
@@ -17,7 +21,8 @@ export async function getBudgetStatus(rootDir = process.cwd()) {
   const db = await getDb(rootDir);
   const settings = await getSettings(rootDir);
   const day = utcDay();
-  const used = await usedToday(db, day);
+  const { used, duplicates } = await usedToday(db, day);
+  const duplicatesToday = Object.values(duplicates).reduce((a, b) => a + b, 0);
   const cap = settings.dailyReadCap;
   const totalUsed = Object.values(used).reduce((a, b) => a + b, 0);
   let appRemainingReads = Infinity;
@@ -35,12 +40,14 @@ export async function getBudgetStatus(rootDir = process.cwd()) {
     const share = settings.budgetShares[cat] ?? 0;
     const catCap = Math.floor((cap * share) / 100);
     const remaining = cat === 'starred' ? totalRemaining : Math.max(0, Math.min(catCap - used[cat], totalRemaining));
-    categories[cat] = { share, cap: catCap, used: used[cat], remaining };
+    categories[cat] = { share, cap: catCap, used: used[cat], remaining, duplicates: duplicates[cat] };
   }
   return {
     day,
     cap,
     used: totalUsed,
+    duplicatesToday,
+    wastedUsd: Number((duplicatesToday * settings.costPerReadUsd).toFixed(4)),
     remaining: totalRemaining,
     costPerReadUsd: settings.costPerReadUsd,
     spentUsd: Number((totalUsed * settings.costPerReadUsd).toFixed(4)),
@@ -69,24 +76,25 @@ export class BudgetExceededError extends Error {
 }
 
 /** Record reads X actually returned (and billed): engine ledger + the app's shared ledger. */
-export async function recordReads({ category, reads, endpoint, note = '', userId = null }, rootDir = process.cwd()) {
+export async function recordReads({ category, reads, endpoint, note = '', userId = null, duplicates = 0, shared = true }, rootDir = process.cwd()) {
   const n = Math.max(0, Math.round(Number(reads) || 0));
   if (n === 0) return;
   if (!BUDGET_CATEGORIES.includes(category)) throw new Error(`Unknown budget category: ${category}`);
   const db = await getDb(rootDir);
   const { costPerReadUsd } = await getSettings(rootDir);
   await db.run(
-    `INSERT INTO engine_reads (day, category, endpoint, reads, cost_usd, note, user_id) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+    `INSERT INTO engine_reads (day, category, endpoint, reads, cost_usd, note, user_id, duplicates) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
     utcDay(),
     category,
     endpoint,
     n,
     Number((n * costPerReadUsd).toFixed(4)),
     note,
-    userId
+    userId,
+    Math.min(n, Math.max(0, Math.round(Number(duplicates) || 0)))
   );
   try {
-    await recordDailySpendAsync(n, rootDir);
+    if (shared) await recordDailySpendAsync(n, rootDir);
   } catch {
     // the shared ledger is best-effort
   }

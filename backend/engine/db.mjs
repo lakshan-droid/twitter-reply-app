@@ -284,6 +284,14 @@ function schema(d) {
         `ALTER TABLE engine_accounts ADD COLUMN velocity_profile TEXT`,
       ],
     },
+    {
+      version: 3,
+      name: 'X duplicate accounting and original post data',
+      statements: [
+        `ALTER TABLE engine_reads ADD COLUMN duplicates ${INT} NOT NULL DEFAULT 0`,
+        `ALTER TABLE engine_posts ADD COLUMN raw TEXT`,
+      ],
+    },
   ];
 }
 
@@ -458,25 +466,44 @@ export class EngineNotConfiguredError extends Error {
   }
 }
 
-export async function getDb(rootDir = process.cwd()) {
-  const target = getDbTarget(rootDir);
-  if (target.kind === 'none') throw new EngineNotConfiguredError();
-  const key = target.kind === 'pg' ? target.url : target.file;
-  if (!instances.has(key)) {
-    instances.set(
-      key,
-      (async () => {
-        const db = target.kind === 'pg' ? await openPostgres(target.url) : await openSqlite(target.file);
-        await migrate(db);
-        return db;
-      })().catch((err) => {
-        instances.delete(key);
-        throw err;
-      })
-    );
-  }
-  return instances.get(key);
+// Keep failed credentials from opening a new pool on every request.
+export function createDbOpener({ targetFor = getDbTarget, openPg = openPostgres, openLocal = openSqlite,
+  migrateDb = migrate, clock = Date.now, cache = new Map() } = {}) {
+  const authFailures = new Map();
+  return async function openDb(rootDir = process.cwd()) {
+    const target = targetFor(rootDir);
+    if (target.kind === 'none') throw new EngineNotConfiguredError();
+    const key = target.kind === 'pg' ? target.url : target.file;
+    const authError = () => Object.assign(new Error('Check SUPABASE_DB_URL'), { status: 503, code: 'ENGINE_DB_AUTH' });
+    if ((authFailures.get(key) || 0) > clock()) throw authError();
+    if (!cache.has(key)) {
+      cache.set(
+        key,
+        (async () => {
+          let db;
+          try {
+            db = target.kind === 'pg' ? await openPg(target.url) : await openLocal(target.file);
+            await migrateDb(db);
+            authFailures.delete(key);
+            return db;
+          } catch (err) {
+            const auth = target.kind === 'pg' && (['28P01', 'ECIRCUITBREAKER'].includes(err?.code) ||
+              /password authentication failed|ECIRCUITBREAKER/i.test(err?.message || ''));
+            if (auth) authFailures.set(key, clock() + 3 * 60_000);
+            if (db) await db.close().catch(() => {});
+            throw auth ? authError() : err;
+          }
+        })().catch((err) => {
+          cache.delete(key);
+          throw err;
+        })
+      );
+    }
+    return cache.get(key);
+  };
 }
+
+export const getDb = createDbOpener({ cache: instances });
 
 export async function getState(db, key, fallback = null) {
   const row = await db.get('SELECT value FROM engine_state WHERE key = ?', key);

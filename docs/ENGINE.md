@@ -43,6 +43,38 @@ also added to the app's shared daily ledger, so the app's **$100/day** cap holds
 While the worker runs, the app's own fetch skips the watchlist part (the worker covers it) and only
 runs its topic searches. The app's feed rule (3K+ views) does not hide posts the engine tracks.
 
+All engine searches and lookups go through `engine/xgateway.mjs`; `xApi.mjs` keeps the low-level X
+calls. Searches store a separate `xcursor:<key>` in `engine_state`, suppress identical key/query
+requests for 60 seconds, and retry an expired `since_id` once without that cursor. Pagination keeps
+the original lower bound. The gateway can inject search/lookup functions for offline tests.
+
+The app's All-topic fetch packs the 23 complete topic term groups into five OR queries, each at
+most 512 characters including filters. Keyword requests together ask for at most 300 posts per
+fetch (`X_FETCH_MAX_READS` overrides this). Each query has its own SHA-256-keyed cursor in Supabase
+`sync_cursors.keywordCursors`, with a process-memory fallback. The old shared keyword cursor is
+only a fallback for custom queries. Results are deduplicated by X id before entering app state;
+`meta.duplicatesInFetch` reports overlap, while billed read counts and the raw archive retain every
+returned read. Different queries can still overlap; X charges for that overlap before we can filter it.
+
+Migration 3 adds `engine_reads.duplicates` and `engine_posts.raw`. Every gateway read counts returned
+ids already in `engine_posts` before storage. The budget exposes `duplicatesToday`, `wastedUsd`, and
+per-category duplicates; the API Cost card shows the total. Intentional metric rechecks also count
+as known-post reads. App fetches record engine statistics without charging the shared ledger twice.
+Mapped posts carry a non-enumerable `raw` field; storage reads it directly and saves the latest
+`{ tweet, user, media, fetchedAt }` JSON (media when available), including on later reads.
+
+Hand-off verification runs at most once a minute, only for openings recorded within 30 minutes.
+The client derives the opening time from the existing hand-off audit event id; un-timestamped
+legacy hand-offs are not polled. Server verification keeps a cursor per normalized connected
+username and starts two minutes before the oldest pending opening when no cursor exists. Recent
+replies are cached so other pending hand-offs can use them without paying again. `readCount` is the
+number actually returned by X, zero for a cached check. If the engine DB is unavailable, verification
+falls back to process memory (not shared across Vercel instances).
+
+Postgres authentication failures (`28P01`, password authentication failures, or `ECIRCUITBREAKER`)
+pause connection attempts for three minutes per connection target. Requests fail with HTTP 503,
+code `ENGINE_DB_AUTH`, and `Check SUPABASE_DB_URL`; connection URLs are never logged.
+
 ## Claude reply suggestions (`backend/engine/ai/replies.mjs`)
 Provider `cli` (default): the local Claude Code CLI (`claude -p`, JSON-schema output, no tools, no MCP,
 no saved session), using whoever is logged in to `claude` on the worker's machine. On Vercel the CLI is

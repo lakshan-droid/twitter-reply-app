@@ -231,9 +231,11 @@ export interface EngineBudget {
   remaining: number;
   costPerReadUsd: number;
   spentUsd: number;
+  duplicatesToday: number;
+  wastedUsd: number;
   capUsd: number;
   app: { todaySpendUsd: number; dailyLimitUsd: number; remainingTodayUsd: number } | null;
-  categories: Record<BudgetCategory, { share: number; cap: number; used: number; remaining: number }>;
+  categories: Record<BudgetCategory, { share: number; cap: number; used: number; remaining: number; duplicates: number }>;
 }
 
 export interface EngineWorkerStatus {

@@ -2,10 +2,11 @@
 // (billed per post returned) and always ask the budget first.
 //  - recheckDue:      fresh numbers at 5/15/30/60/120 min for starred and promising posts.
 //  - collectOutcomes: final numbers ~24h later, so the engine knows what really went viral.
-import { allowance, recordReads } from '../budget.mjs';
+import { gatewayLookup } from '../xgateway.mjs';
+import { allowance } from '../budget.mjs';
 import { getDb, inList } from '../db.mjs';
 import { upsertFetchedPosts } from '../posts.mjs';
-import { cleanEnvToken, loadEnvFile, lookupTweets, mapTweets } from '../../xApi.mjs';
+import { cleanEnvToken, loadEnvFile, mapTweets } from '../../xApi.mjs';
 
 let warnedNoToken = false;
 function hasToken(rootDir) {
@@ -21,8 +22,7 @@ function noTokenMessage() {
 
 async function refresh(ids, category, note, rootDir) {
   if (ids.length === 0) return { returned: 0 };
-  const res = await lookupTweets({ ids, rootDir });
-  await recordReads({ category, reads: res.tweets.length, endpoint: 'tweets lookup', note }, rootDir);
+  const res = await gatewayLookup({ ids, category, note }, rootDir);
   const mapped = mapTweets({
     tweets: res.tweets,
     users: res.users,
