@@ -677,14 +677,14 @@ export function App() {
 
   // First time a post is opened without suggestions, ask Claude once (if the engine can).
   useEffect(() => {
-    if (!drawerPostId || !aiStatus || (!aiStatus.configured && !aiStatus.queued)) return;
+    if (!drawerPostId || !aiStatus || !aiStatus.configured) return;
     const p = posts.find((x) => x.id === drawerPostId);
     if (!p || p.status === 'Replied' || p.aiGeneratedAt || p.aiStatus === 'working' || p.aiStatus === 'error') return;
     if ((p.aiSuggestions || []).length > 0 || generatingIds.has(p.id)) return;
     if (!p.xPostId && !/status\/\d+/.test(p.tweetUrl || '')) return;
     void handleGenerateSuggestions(p, true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [drawerPostId, aiStatus?.configured, aiStatus?.queued]);
+  }, [drawerPostId, aiStatus?.configured]);
 
   /** Ask Claude for reply suggestions (drawer button, or automatically on first open). */
   const handleGenerateSuggestions = useCallback(
@@ -696,7 +696,7 @@ export function App() {
           prev.map((p) => (p.id === post.id ? { ...p, ...res.overlay, aiSuggestions: res.overlay.aiSuggestions ?? p.aiSuggestions, engineTracked: true } : p))
         );
         setAiStatus((prev) => (prev ? { ...prev, usage: res.ai.usage } : prev));
-        if (!silent) notify(res.queued ? 'Asked the engine worker to write suggestions — they appear here in a few seconds' : 'New reply suggestions from Claude');
+        if (!silent) notify('New reply suggestions from Claude');
       } catch (err) {
         notify(err instanceof Error ? err.message : 'Could not get suggestions');
       } finally {

@@ -100,9 +100,9 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       // Any team member can ask; the daily cap applies. The app sends the post it has.
       const body = await readJsonBody(req);
       const row = await ensurePostFromApp(body.post || {}, rootDir);
-      const { queued } = await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
+      await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
       const fresh = await getPostRowByX(row.x_post_id, rootDir);
-      return sendJson(res, 200, { xPostId: row.x_post_id, queued, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
+      return sendJson(res, 200, { xPostId: row.x_post_id, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
     }
 
     // ---- outside news ----

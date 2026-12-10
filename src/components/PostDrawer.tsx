@@ -235,14 +235,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 <Sparkles size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
                 Reply suggestions from Claude (brand voice)
               </div>
-              {onGenerateSuggestions && ai && (ai.configured || ai.queued) && (
+              {onGenerateSuggestions && ai && ai.configured && (
                 <button
                   type="button"
                   className="btn"
                   style={{ padding: '3px 9px', fontSize: 11.5 }}
                   onClick={() => onGenerateSuggestions(post.id)}
                   disabled={generatingSuggestions || post.aiStatus === 'working'}
-                  title={`Write 3 new replies (${ai.usage.generations}/${ai.usage.limit} runs used today)`}
+                  title={`Write 3 new replies (${ai.usage.generations}/${ai.usage.limit} API calls used today; 2 per set)`}
                 >
                   <RefreshCw size={11} className={generatingSuggestions || post.aiStatus === 'working' ? 'spin-icon' : ''} />
                   {generatingSuggestions || post.aiStatus === 'working'
@@ -269,18 +269,16 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               </div>
             )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {post.aiSuggestions.length === 0 && (
+              {(post.aiSuggestions.length === 0 || (ai && !ai.configured)) && (
                 <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {generatingSuggestions || post.aiStatus === 'working'
-                    ? ai?.queued
-                      ? 'The engine worker is writing three replies with Claude…'
-                      : 'Claude is writing three replies for this post…'
-                    : post.aiStatus === 'error'
-                      ? `Could not write suggestions: ${post.aiError || 'unknown error'}`
-                      : !ai
-                        ? 'Connecting to the engine…'
-                        : !ai.configured && !ai.queued
-                          ? 'Claude is not set up on the server: add ANTHROPIC_API_KEY to .env, or run the engine worker on a machine with the Claude CLI.'
+                  {!ai
+                    ? 'Connecting to the engine…'
+                    : !ai.configured
+                      ? "Add ANTHROPIC_API_KEY to the server's environment"
+                      : generatingSuggestions || post.aiStatus === 'working'
+                        ? 'Claude is drafting five replies and choosing the best three…'
+                        : post.aiStatus === 'error'
+                          ? `Could not write suggestions: ${post.aiError || 'unknown error'}`
                           : 'No suggestions yet.'}
                 </div>
               )}
