@@ -1,4 +1,6 @@
-// Reply suggestions drafted and judged through the Anthropic API.
+// Reply suggestions drafted and judged through an LLM.
+// Providers, first configured wins: OpenLedger gateway (OPENLEDGER_API_KEY),
+// OpenRouter (OPENROUTER_API_KEY), then the Anthropic API.
 import fs from 'node:fs';
 import Anthropic from '@anthropic-ai/sdk';
 import { getCredentialsPath, loadConfig } from '@anthropic-ai/sdk/core/credentials';
@@ -109,9 +111,41 @@ function getClient(rootDir) {
   return new Anthropic({ ...auth, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2, timeout: 60_000 });
 }
 
+export const OPENLEDGER_BASE_URL = 'https://open-chat-gateway.openledger.dev/v1';
+
+/**
+ * The OpenAI-compatible gateway to use (OpenLedger first, then OpenRouter), or null for the Anthropic API.
+ * Model names are configurable because each gateway names models its own way.
+ */
+export function compatProvider(env) {
+  if (env.OPENLEDGER_API_KEY) {
+    return {
+      id: 'openledger',
+      label: 'OpenLedger',
+      url: `${String(env.OPENLEDGER_BASE_URL || OPENLEDGER_BASE_URL).replace(/\/+$/, '')}/chat/completions`,
+      key: String(env.OPENLEDGER_API_KEY).trim(),
+      replyModel: env.OPENLEDGER_REPLY_MODEL || 'claude-opus-5.5',
+      judgeModel: env.OPENLEDGER_JUDGE_MODEL || 'claude-haiku-5.5',
+      prefix: '',
+    };
+  }
+  if (env.OPENROUTER_API_KEY) {
+    return {
+      id: 'openrouter',
+      label: 'OpenRouter',
+      url: 'https://openrouter.ai/api/v1/chat/completions',
+      key: String(env.OPENROUTER_API_KEY).trim(),
+      replyModel: env.OPENROUTER_REPLY_MODEL || 'anthropic/claude-opus-5.5',
+      judgeModel: env.OPENROUTER_JUDGE_MODEL || 'anthropic/claude-haiku-5.5',
+      prefix: 'anthropic/',
+    };
+  }
+  return null;
+}
+
 export async function aiConfigured(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  if (env.OPENROUTER_API_KEY || env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return true;
+  if (env.OPENLEDGER_API_KEY || env.OPENROUTER_API_KEY || env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return true;
   try {
     // Inspect the login profile without making a request or refreshing its token.
     const config = await loadConfig(env.ANTHROPIC_PROFILE || undefined);
@@ -126,12 +160,12 @@ export async function aiConfigured(rootDir = process.cwd()) {
 
 export async function aiProviderInfo(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  const usesOpenRouter = Boolean(env.OPENROUTER_API_KEY);
+  const compat = compatProvider(env);
   return {
-    provider: usesOpenRouter ? 'openrouter' : 'api',
+    provider: compat ? compat.id : 'api',
     configured: await aiConfigured(rootDir),
-    model: usesOpenRouter ? (env.OPENROUTER_REPLY_MODEL || 'anthropic/claude-opus-5.5') : REPLY_MODEL,
-    judgeModel: usesOpenRouter ? (env.OPENROUTER_JUDGE_MODEL || 'anthropic/claude-haiku-5.5') : JUDGE_MODEL,
+    model: compat ? compat.replyModel : REPLY_MODEL,
+    judgeModel: compat ? compat.judgeModel : JUDGE_MODEL,
   };
 }
 
@@ -169,21 +203,24 @@ async function recordUsage(db, u, model) {
   });
 }
 
-function toOpenRouterModel(model, env) {
-  if (model === REPLY_MODEL) return env.OPENROUTER_REPLY_MODEL || 'anthropic/claude-opus-5.5';
-  if (model === JUDGE_MODEL) return env.OPENROUTER_JUDGE_MODEL || 'anthropic/claude-haiku-5.5';
-  return model.includes('/') ? model : `anthropic/${model}`;
+function toCompatModel(model, provider) {
+  if (model === REPLY_MODEL) return provider.replyModel;
+  if (model === JUDGE_MODEL) return provider.judgeModel;
+  return model.includes('/') || !provider.prefix ? model : `${provider.prefix}${model}`;
 }
 
-async function viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, env }) {
-  const orModel = toOpenRouterModel(model, env);
+/** One chat completion through an OpenAI-compatible gateway (OpenLedger or OpenRouter). */
+async function viaCompat({ model, rules, voice, user, schema, db, provider }) {
+  const orModel = toCompatModel(model, provider);
+  const name = provider.label;
   let usageForLog = null;
   try {
-    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+    const res = await fetch(provider.url, {
       method: 'POST',
+      signal: AbortSignal.timeout(120_000),
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${String(env.OPENROUTER_API_KEY).trim()}`,
+        Authorization: `Bearer ${provider.key}`,
       },
       body: JSON.stringify({
         model: orModel,
@@ -206,17 +243,22 @@ async function viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, e
       };
     }
     if (!res.ok) {
-      const msg = data?.error?.message || `OpenRouter error (${res.status})`;
-      if (res.status === 401 || res.status === 403) throw httpError(400, `OpenRouter key rejected: ${msg}`);
-      if (res.status === 429) throw httpError(429, 'OpenRouter rate limit reached; try again in a minute.');
-      throw httpError(502, msg);
+      const msg = data?.error?.message || `${name} error (${res.status})`;
+      if (res.status === 401 || res.status === 403) throw httpError(400, `${name} key rejected: ${msg}`);
+      if (res.status === 429) throw httpError(429, `${name} rate limit reached; try again in a minute.`);
+      throw httpError(502, `${name} (${orModel}): ${msg}`);
     }
     const rawContent = String(data?.choices?.[0]?.message?.content || '').trim();
-    const cleaned = rawContent.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
-    return { parsed: JSON.parse(cleaned), model: data?.model || orModel };
+    const cleaned = rawContent.replace(/^```(?:json)?\s*/i, '').replace(/```$/i, '').trim();
+    try {
+      return { parsed: JSON.parse(cleaned), model: data?.model || orModel };
+    } catch {
+      throw httpError(502, `${name} returned an unreadable answer; try again.`);
+    }
   } catch (err) {
     if (err?.status) throw err;
-    throw httpError(502, err?.message || 'OpenRouter request failed; try again.');
+    if (err?.name === 'TimeoutError') throw httpError(504, `${name} took too long to answer; try again.`);
+    throw httpError(502, err?.message || `${name} request failed; try again.`);
   } finally {
     await recordUsage(db, usageForLog, model);
   }
@@ -224,9 +266,8 @@ async function viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, e
 
 async function viaApi({ model, rules, voice, user, schema, db, rootDir }) {
   const env = loadEnvFile(rootDir);
-  if (env.OPENROUTER_API_KEY) {
-    return viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, env });
-  }
+  const provider = compatProvider(env);
+  if (provider) return viaCompat({ model, rules, voice, user, schema, db, provider });
   let response;
   try {
     response = await getClient(rootDir).beta.messages.create({
@@ -364,7 +405,7 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
   const db = await getDb(rootDir);
   const post = await db.get('SELECT * FROM engine_posts WHERE id = ?', Number(postId));
   if (!post) throw httpError(404, 'Post not found.');
-  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
+  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENLEDGER_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
   const settings = await getSettings(rootDir);
   if (Number((await aiUsageToday(rootDir)).generations) + 2 > settings.aiDailyLimit) {
     throw httpError(429, `Daily limit of ${settings.aiDailyLimit} AI calls reached (each set needs two calls). An Admin can raise it in Settings.`);
@@ -400,7 +441,7 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
       result.model,
       post.id
     );
-    return { suggestions, model: result.model, provider: 'api', reason };
+    return { suggestions, model: result.model, provider: compatProvider(loadEnvFile(rootDir))?.id || 'api', reason };
   } catch (err) {
     const message = err?.message || 'AI suggestion failed';
     await db.run(`UPDATE engine_posts SET ai_status = 'error', ai_error = ?, ai_requested_at = NULL WHERE id = ?`, message.slice(0, 300), post.id);
@@ -410,7 +451,7 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
 
 /** Write requested suggestions directly, using the app's current brand voice. */
 export async function requestSuggestions(postId, { brandVoice, rootDir = process.cwd() } = {}) {
-  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
+  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENLEDGER_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
   if (typeof brandVoice === 'string' && brandVoice.trim()) {
     const current = await getSettings(rootDir);
     if (current.brandVoice !== brandVoice) await updateSettings({ brandVoice }, rootDir);

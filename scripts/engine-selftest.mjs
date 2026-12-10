@@ -11,7 +11,7 @@ const file = path.join(root, 'engine.db');
 const envKeys = ['ENGINE_DB_PATH', 'SUPABASE_DB_URL', 'DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY',
   'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL', 'AWS_LAMBDA_FUNCTION_NAME', 'ENGINE_DAILY_READ_CAP', 'X_API_BEARER_TOKEN',
   'X_FETCH_MAX_READS', 'X_API_BASE_URL',
-  'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY',
+  'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY', 'OPENLEDGER_API_KEY', 'OPENLEDGER_BASE_URL',
   'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CONFIG_DIR', 'ENGINE_MCP_TOKEN'];
 const savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 for (const key of envKeys) delete process.env[key];
