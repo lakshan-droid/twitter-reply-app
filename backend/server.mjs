@@ -7,7 +7,6 @@ import {
   authenticateRequest,
   checkRateLimit,
   getClientIp,
-  getRequiredSessionSecret,
   handleAuthRequest,
 } from './auth.mjs';
 import {
@@ -81,13 +80,6 @@ function readJsonBody(req) {
 }
 
 export async function handleXApiRequest(req, res) {
-  try {
-    getRequiredSessionSecret();
-  } catch (err) {
-    sendJson(res, 500, { error: err?.message || 'SESSION_SECRET is not configured.' });
-    return true;
-  }
-
   if (await handleAuthRequest(req, res, readJsonBody)) {
     return true;
   }
@@ -431,7 +423,6 @@ export async function handleXApiRequest(req, res) {
 // Works on Windows too (argv[1] is a C:\ path there, not a file:// URL).
 const isMain = Boolean(process.argv[1]) && import.meta.url === pathToFileURL(process.argv[1]).href;
 if (isMain) {
-  getRequiredSessionSecret();
   const server = http.createServer(async (req, res) => {
     const handled = await handleXApiRequest(req, res);
     if (!handled) {

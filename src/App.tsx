@@ -179,7 +179,6 @@ export function App() {
 
   const [teamMembers, setTeamMembers] = useState<TeamMember[]>(TEAM_MEMBERS);
   const [authChecking, setAuthChecking] = useState(true);
-  const [needsSetup, setNeedsSetup] = useState(false);
   const [isAuthenticated, setIsAuthenticated] = useState(false);
   const [darkMode, setDarkMode] = useState<boolean>(() => {
     return localStorage.getItem('echo-theme') === 'dark';
@@ -350,7 +349,6 @@ export function App() {
 
     getSession()
       .then((res) => {
-        setNeedsSetup(Boolean(res.needsSetup));
         if (res.authenticated && res.user) {
           setTeamMembers(res.members.length ? res.members : TEAM_MEMBERS);
           setActorId(res.user.id);
@@ -1145,7 +1143,6 @@ export function App() {
   if (!isAuthenticated) {
     return (
       <AuthScreen
-        needsSetup={needsSetup}
         onLogin={({ user, members }) => {
           if (members.length > 0) setTeamMembers(members);
           setActorId(user.id);
