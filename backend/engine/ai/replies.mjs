@@ -106,7 +106,7 @@ function getClient(rootDir) {
 
 export async function aiConfigured(rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
-  if (env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return true;
+  if (env.OPENROUTER_API_KEY || env.ANTHROPIC_API_KEY || env.ANTHROPIC_AUTH_TOKEN) return true;
   try {
     // Inspect the login profile without making a request or refreshing its token.
     const config = await loadConfig(env.ANTHROPIC_PROFILE || undefined);
@@ -120,7 +120,14 @@ export async function aiConfigured(rootDir = process.cwd()) {
 }
 
 export async function aiProviderInfo(rootDir = process.cwd()) {
-  return { provider: 'api', configured: await aiConfigured(rootDir), model: REPLY_MODEL, judgeModel: JUDGE_MODEL };
+  const env = loadEnvFile(rootDir);
+  const usesOpenRouter = Boolean(env.OPENROUTER_API_KEY);
+  return {
+    provider: usesOpenRouter ? 'openrouter' : 'api',
+    configured: await aiConfigured(rootDir),
+    model: usesOpenRouter ? (env.OPENROUTER_REPLY_MODEL || 'anthropic/claude-opus-5.5') : REPLY_MODEL,
+    judgeModel: usesOpenRouter ? (env.OPENROUTER_JUDGE_MODEL || 'anthropic/claude-haiku-5.5') : JUDGE_MODEL,
+  };
 }
 
 const EMPTY_USAGE = { generations: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheCreationTokens: 0, costUsd: 0 };
@@ -157,7 +164,64 @@ async function recordUsage(db, u, model) {
   });
 }
 
+function toOpenRouterModel(model, env) {
+  if (model === REPLY_MODEL) return env.OPENROUTER_REPLY_MODEL || 'anthropic/claude-opus-5.5';
+  if (model === JUDGE_MODEL) return env.OPENROUTER_JUDGE_MODEL || 'anthropic/claude-haiku-5.5';
+  return model.includes('/') ? model : `anthropic/${model}`;
+}
+
+async function viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, env }) {
+  const orModel = toOpenRouterModel(model, env);
+  let usageForLog = null;
+  try {
+    const res = await fetch('https://openrouter.ai/api/v1/chat/completions', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${String(env.OPENROUTER_API_KEY).trim()}`,
+      },
+      body: JSON.stringify({
+        model: orModel,
+        max_tokens: 4000,
+        response_format: {
+          type: 'json_schema',
+          json_schema: { name: 'echo_output', strict: true, schema },
+        },
+        messages: [
+          { role: 'system', content: `${rules}\n\nBrand voice:\n${voice}` },
+          { role: 'user', content: user },
+        ],
+      }),
+    });
+    const data = await res.json().catch(() => ({}));
+    if (data?.usage) {
+      usageForLog = {
+        input_tokens: Number(data.usage.prompt_tokens || 0),
+        output_tokens: Number(data.usage.completion_tokens || 0),
+      };
+    }
+    if (!res.ok) {
+      const msg = data?.error?.message || `OpenRouter error (${res.status})`;
+      if (res.status === 401 || res.status === 403) throw httpError(400, `OpenRouter key rejected: ${msg}`);
+      if (res.status === 429) throw httpError(429, 'OpenRouter rate limit reached; try again in a minute.');
+      throw httpError(502, msg);
+    }
+    const rawContent = String(data?.choices?.[0]?.message?.content || '').trim();
+    const cleaned = rawContent.replace(/^```json\s*/i, '').replace(/```$/i, '').trim();
+    return { parsed: JSON.parse(cleaned), model: data?.model || orModel };
+  } catch (err) {
+    if (err?.status) throw err;
+    throw httpError(502, err?.message || 'OpenRouter request failed; try again.');
+  } finally {
+    await recordUsage(db, usageForLog, model);
+  }
+}
+
 async function viaApi({ model, rules, voice, user, schema, db, rootDir }) {
+  const env = loadEnvFile(rootDir);
+  if (env.OPENROUTER_API_KEY) {
+    return viaOpenRouter({ model, rules, voice, user, schema, db, rootDir, env });
+  }
   let response;
   try {
     response = await getClient(rootDir).beta.messages.create({
@@ -275,7 +339,7 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
   const db = await getDb(rootDir);
   const post = await db.get('SELECT * FROM engine_posts WHERE id = ?', Number(postId));
   if (!post) throw httpError(404, 'Post not found.');
-  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add ANTHROPIC_API_KEY to the server's environment.");
+  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
   const settings = await getSettings(rootDir);
   if (Number((await aiUsageToday(rootDir)).generations) + 2 > settings.aiDailyLimit) {
     throw httpError(429, `Daily limit of ${settings.aiDailyLimit} AI calls reached (each set needs two calls). An Admin can raise it in Settings.`);
@@ -319,7 +383,7 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
 
 /** Write requested suggestions directly, using the app's current brand voice. */
 export async function requestSuggestions(postId, { brandVoice, rootDir = process.cwd() } = {}) {
-  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add ANTHROPIC_API_KEY to the server's environment.");
+  if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
   if (typeof brandVoice === 'string' && brandVoice.trim()) {
     const current = await getSettings(rootDir);
     if (current.brandVoice !== brandVoice) await updateSettings({ brandVoice }, rootDir);
