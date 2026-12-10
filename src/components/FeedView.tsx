@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
   ArrowUpRight,
   Bookmark,
@@ -148,6 +149,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <option value="All">All Topics + Watchlist</option>
             <option value="Watchlist">Watchlist (High Priority)</option>
+            <optgroup label="Hey Open">
+              <option value={HEYOPEN_ALL_TOPIC}>All Hey Open themes (last 3h)</option>
+              {HEYOPEN_TOPICS.map((t) => (
+                <option key={t} value={t}>{t.replace(/^Hey Open: /, '')}</option>
+              ))}
+            </optgroup>
+            <optgroup label="AI and crypto topics">
             <option value="Agents / computer use">Agents / computer use</option>
             <option value="Coding agents / vibe coding">Coding agents / vibe coding</option>
             <option value="Model launch / new model">Model launch / new model</option>
@@ -168,6 +176,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             <option value="Exchanges / big crypto co. AI moves">Exchanges / big crypto co. AI moves</option>
             <option value="Agent tokens / launchpads">Agent tokens / launchpads</option>
             <option value="Bittensor / subnets">Bittensor / subnets</option>
+            </optgroup>
           </select>
 
           <select

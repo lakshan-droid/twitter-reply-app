@@ -2,8 +2,9 @@
 //
 // Priority order the engine spends reads in:
 //   starred (tier S)  >  watchlist accounts (tiers A/B)  >  discovered (tier C)
-import { getDb, inList, nowIso, parseJson } from './db.mjs';
+import { getDb, getState, inList, nowIso, parseJson, setState } from './db.mjs';
 import { DEFAULT_WATCHLIST_HANDLES } from '../xApi.mjs';
+import { COMPETITOR_HANDLES } from '../heyopen.mjs';
 
 /** How often each tier is checked for new posts. */
 export const TIER_INTERVAL_MIN = { S: 2, A: 5, B: 15, C: 60 };
@@ -11,7 +12,9 @@ export const TIER_INTERVAL_MIN = { S: 2, A: 5, B: 15, C: 60 };
 export const QUIET_HOUR_SLOWDOWN = 3;
 
 const AI_HANDLES = new Set(['karpathy', 'sama', 'darioamodei', 'fchollet', 'officiallogank', 'demishassabis', 'sundarpichai', 'thsottiaux', 'nousresearch', 'swyx', 'simonw', 'drjimfan']);
-const CRYPTO_HANDLES = new Set(['vitalikbuterin', 'brian_armstrong', 'milesdeutscher', 'veniceai']);
+const CRYPTO_HANDLES = new Set(['vitalikbuterin', 'brian_armstrong', 'milesdeutscher']);
+const COMPETITOR_SET = new Set(COMPETITOR_HANDLES.map((h) => h.toLowerCase()));
+const COMPETITOR_LIST = { name: 'Hey Open competitors', description: 'Venice, Genspark, ChatOn and Nova: what they announce and what users say.' };
 
 /** Default lists, built from the app's default watchlist. */
 function defaultLists() {
@@ -20,6 +23,7 @@ function defaultLists() {
   const builders = [];
   for (const h of DEFAULT_WATCHLIST_HANDLES) {
     const k = h.toLowerCase();
+    if (COMPETITOR_SET.has(k)) continue;
     if (AI_HANDLES.has(k)) ai.push(h);
     else if (CRYPTO_HANDLES.has(k)) crypto.push(h);
     else builders.push(h);
@@ -28,6 +32,7 @@ function defaultLists() {
     { name: 'AI Researchers & Labs', description: 'Model labs, researchers and AI builders.', handles: ai },
     { name: 'Crypto x AI', description: 'Crypto founders and crypto-AI voices.', handles: crypto },
     { name: 'Builders & Founders', description: 'Founders and indie hackers with big reach.', handles: builders },
+    { ...COMPETITOR_LIST, handles: COMPETITOR_HANDLES },
   ].filter((l) => l.handles.length);
 }
 
@@ -76,7 +81,11 @@ function tierFor({ starred, source }) {
 export async function ensureSeedData(rootDir = process.cwd()) {
   const db = await getDb(rootDir);
   const n = (await db.get('SELECT COUNT(*) AS n FROM engine_watchlists')).n;
-  if (Number(n) > 0) return;
+  if (Number(n) > 0) {
+    await ensureCompetitorList(db);
+    return;
+  }
+  await setState(db, 'seed:heyopenCompetitors', true);
   await db.tx(async (t) => {
     let idx = 0;
     for (const list of defaultLists()) {
@@ -99,6 +108,37 @@ export async function ensureSeedData(rootDir = process.cwd()) {
         );
       }
     }
+  });
+}
+
+/**
+ * Add the Hey Open competitor list to databases seeded before it existed.
+ * Runs once: if the team later deletes the list or its accounts, they stay deleted.
+ */
+async function ensureCompetitorList(db) {
+  if (await getState(db, 'seed:heyopenCompetitors', false)) return;
+  await db.tx(async (t) => {
+    const order = (await t.get('SELECT COALESCE(MAX(sort_order), -1) + 1 AS n FROM engine_watchlists')).n;
+    const row = await t.get(
+      `INSERT INTO engine_watchlists (name, name_key, description, sort_order) VALUES (?, ?, ?, ?)
+       ON CONFLICT (name_key) DO UPDATE SET name = excluded.name RETURNING id`,
+      COMPETITOR_LIST.name,
+      COMPETITOR_LIST.name.toLowerCase(),
+      COMPETITOR_LIST.description,
+      Number(order)
+    );
+    for (const handle of COMPETITOR_HANDLES) {
+      // Accounts already watched elsewhere keep their list.
+      await t.run(
+        `INSERT INTO engine_accounts (handle, handle_key, name, watchlist_id, source, tier)
+         VALUES (?, ?, ?, ?, 'seed', 'B') ON CONFLICT (handle_key) DO NOTHING`,
+        handle,
+        handle.toLowerCase(),
+        handle,
+        row.id
+      );
+    }
+    await setState(t, 'seed:heyopenCompetitors', true);
   });
 }
 

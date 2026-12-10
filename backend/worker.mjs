@@ -18,6 +18,7 @@ import { pollDueAccounts } from './engine/watcher.mjs';
 import { runNewsCycle } from './engine/news/cycle.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
 import { autoDraftSuggestions } from './engine/ai/replies.mjs';
+import { runScheduledFetch } from './engine/digest.mjs';
 
 const TICK_MS = 5_000;
 const LEASE_MS = 60_000;
@@ -36,6 +37,8 @@ const JOBS = [
   },
   // ---- watcher: the main X reader ----
   { name: 'watch-accounts', everyMs: 30_000, run: () => pollDueAccounts() },
+  // Hey Open themes at 9, 12, 15, 18 and 21 IST on the 4-Day read plan (engine/digest.mjs).
+  { name: 'scheduled-fetch', everyMs: 60_000, run: () => runScheduledFetch() },
   // ---- outside news (free) ----
   {
     name: 'news-sources',

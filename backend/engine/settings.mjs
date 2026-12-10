@@ -5,7 +5,7 @@ import { loadEnvFile } from '../xApi.mjs';
 export const BUDGET_CATEGORIES = ['starred', 'watchlist', 'recheck', 'discovery', 'ops'];
 
 export const DEFAULT_SETTINGS = {
-  // ---- X API budget (engine reads; the app's $100/day cap still applies on top) ----
+  // ---- X API budget (engine reads; the read plan's $37.50/day shared cap still applies on top) ----
   costPerReadUsd: 0.005,
   // Hard cap on billed post reads per UTC day for the engine worker.
   dailyReadCap: 2000,
@@ -22,7 +22,7 @@ export const DEFAULT_SETTINGS = {
   aiDailyLimit: 150,
   // Brand voice used when no app setting is available.
   brandVoice:
-    'Sharp, technical, and generous. Add a real insight or data point; never generic praise, never salesy.',
+    'Hey Open (@heyopenai): direct, practical builder voice. Plain words, one clear point, no hype, no superlatives, no em dashes.',
 };
 
 function envOverrides(rootDir) {

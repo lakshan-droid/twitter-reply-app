@@ -38,7 +38,7 @@ Only one worker runs at a time (lease in the database); its heartbeat is shown o
 ## X budget
 The engine's reads are capped per day (`dailyReadCap`, default 2,000 reads) and split by category
 (starred 40 %, watchlist 30 %, re-checks 15 %, discovery 10 %, verification 5 %). Every engine read is
-also added to the app's shared daily ledger, so the app's **$100/day** cap holds across both.
+also added to the app's shared daily ledger, so the read plan's **$37.50/day** cap (7,500 reads, 4-Day Plan) holds across both.
 While the worker runs, the app's own fetch skips the watchlist part (the worker covers it) and only
 runs its topic searches. The app's feed rule (3K+ views) does not hide posts the engine tracks.
 

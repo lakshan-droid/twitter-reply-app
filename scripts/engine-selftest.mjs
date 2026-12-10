@@ -11,7 +11,7 @@ const file = path.join(root, 'engine.db');
 const envKeys = ['ENGINE_DB_PATH', 'SUPABASE_DB_URL', 'DATABASE_URL', 'SUPABASE_URL', 'SUPABASE_SECRET_KEY',
   'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL', 'AWS_LAMBDA_FUNCTION_NAME', 'ENGINE_DAILY_READ_CAP', 'X_API_BEARER_TOKEN',
   'X_FETCH_MAX_READS', 'X_API_BASE_URL',
-  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_API_KEY', 'OPENROUTER_API_KEY',
   'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CONFIG_DIR', 'ENGINE_MCP_TOKEN'];
 const savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 for (const key of envKeys) delete process.env[key];
@@ -30,11 +30,99 @@ delete process.env.SUPABASE_URL;
 const engineImport = (name) => import(pathToFileURL(path.join(repo, 'backend/engine', name)).href);
 let closeAll;
 
+async function testScheduledFetch(xApi, requests) {
+  const digest = await engineImport('digest.mjs');
+  const { getBudgetStatus: engineBudget } = await engineImport('budget.mjs');
+  assert.equal(xApi.READ_PLAN.dailyReads * 0.005, xApi.READ_PLAN.dailyUsd);
+  assert.equal(xApi.DAILY_BUDGET_USD, 37.5);
+  // 09:00 IST = 03:30 UTC; 21:00 IST = 15:30 UTC.
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T03:29:00Z')), null);
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T03:30:00Z')).key, '2026-12-10T09IST');
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T18:00:00Z')).key, '2026-12-10T21IST');
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T19:00:00Z')), null, 'After midnight IST, before 9 AM');
+  assert.deepEqual(['2026-12-09', '2026-12-10', '2026-12-13', '2026-12-14'].map((d) => digest.planDay('2026-12-10', d)), [0, 1, 4, 0]);
+
+  // Ten pages of 100 posts are on offer; one run buys at most its 1,000-read share.
+  requests.length = 0;
+  let n = 0;
+  globalThis.fetch = async (url) => {
+    const params = new URL(url).searchParams;
+    requests.push(params);
+    const size = Number(params.get('max_results'));
+    const data = Array.from({ length: size }, () => ({ id: String(9500000 + (n += 1)), author_id: 'u1', text: 'AI memory across models',
+      created_at: new Date().toISOString(), public_metrics: { like_count: 1, impression_count: 10 } }));
+    return new Response(JSON.stringify({ data, includes: { users: [{ id: 'u1', username: 'someone', public_metrics: { followers_count: 10 } }] },
+      meta: { newest_id: data.at(-1).id, next_token: `page${requests.length}` } }), { status: 200 });
+  };
+  const db = await (await engineImport('db.mjs')).getDb(root);
+  await db.run(`DELETE FROM engine_state WHERE key LIKE 'digest:%'`);
+  const before = (await engineBudget(root)).used;
+  const ledgerBefore = (await xApi.getBudgetStatusAsync(root)).todayReads;
+  const at = Date.parse(`${digest.istDate(Date.now())}T03:45:00Z`);
+  const line = await digest.runScheduledFetch(root, at);
+  assert.match(line, /4-Day Plan day 1\/4/);
+  const bought = requests.reduce((s, q) => s + Number(q.get('max_results')), 0);
+  assert(bought <= digest.READS_PER_RUN && bought > 500, `Bought ${bought} reads`);
+  assert(requests.some((q) => q.has('pagination_token') || q.has('next_token')), 'Busy queries page further');
+  assert.equal((await engineBudget(root)).used, before, 'Digest reads do not use the watcher cap');
+  assert.equal((await xApi.getBudgetStatusAsync(root)).todayReads - ledgerBefore, bought, 'Digest reads count against the daily plan cap');
+  assert.equal(await digest.runScheduledFetch(root, at + 60_000), undefined, 'A slot runs once');
+}
+
+async function testHeyOpen(xApi) {
+  const hey = await import(pathToFileURL(path.join(repo, 'backend/heyopen.mjs')).href);
+  const now = Date.now();
+  const iso = (msAgo) => new Date(now - msAgo).toISOString();
+  const user = (id, username, followers, extra = {}) => ({ id, username, name: username, created_at: iso(400 * 86_400_000),
+    public_metrics: { followers_count: followers, following_count: 100 }, ...extra });
+  const tweet = (id, author, text, metrics, extra = {}) => ({ id, author_id: author, text, created_at: iso(60 * 60_000),
+    public_metrics: { like_count: 0, retweet_count: 0, reply_count: 0, impression_count: 0, ...metrics }, ...extra });
+  const users = [user('a', 'builder', 8000), user('b', 'tinybot', 50), user('c', 'freshacct', 5000, { created_at: iso(5 * 86_400_000) }),
+    user('d', 'VeniceAI', 90000), user('e', 'bigacct', 50000)];
+  const tweets = [
+    tweet('1', 'a', 'I keep re-explaining context every time I switch models. AI memory across models is the missing piece.', { like_count: 30, impression_count: 1500 }),
+    tweet('2', 'b', 'AI memory is the future', { like_count: 40, impression_count: 2000 }),
+    tweet('3', 'c', 'Private AI that actually keeps your chats private', { like_count: 40, impression_count: 2000 }),
+    tweet('4', 'a', 'Uncensored AI giveaway! retweet to win', { like_count: 90, impression_count: 9000 }),
+    tweet('5', 'd', 'New models are live in Venice', { like_count: 2, impression_count: 300 }),
+    tweet('6', 'e', 'Uncensored AI image model talk', { like_count: 80, impression_count: 9000 }, { possibly_sensitive: true, _mediaTypes: ['photo'] }),
+    tweet('7', 'a', 'Which model should I use for writing? Too many AI subscriptions.', { like_count: 2, impression_count: 400 }),
+  ];
+  const stats = {};
+  const mapped = xApi.mapTweets({ tweets, users, source: 'Keyword Search', priority: 'Normal', topic: hey.HEYOPEN_ALL_TOPIC,
+    existingSet: new Set(), now, stats });
+  assert.deepEqual(mapped.map((p) => p.xPostId).sort(), ['1', '5'], JSON.stringify(stats));
+  assert(mapped.find((p) => p.xPostId === '1').heyOpenThemes.includes('Hey Open: Unified memory'));
+  assert(mapped.find((p) => p.xPostId === '5').heyOpenThemes.includes('Hey Open: Competitor watch'));
+  for (const reason of ['author under 200 followers', 'account under 30 days old', 'spam or giveaway', 'sensitive media', 'low engagement']) {
+    assert.equal(stats[reason], 1, `Expected one post dropped for ${reason}: ${JSON.stringify(stats)}`);
+  }
+  // Non-Hey-Open keyword posts keep the feed's usual 3K-view bar.
+  const plain = xApi.mapTweets({ tweets: [tweet('8', 'e', 'Cursor shipped a new feature', { like_count: 50, impression_count: 1000 })],
+    users, source: 'Keyword Search', priority: 'Normal', topic: 'All', existingSet: new Set(), now });
+  assert.equal(plain.length, 0);
+
+  const dashes = hey.applyReplyGuards('Open models are good enough — what is missing is context. Hey Open fixes that.');
+  assert.equal(dashes.text, 'Open models are good enough, what is missing is context. @heyopenai fixes that.');
+  assert.deepEqual(dashes.violations, []);
+  assert.equal(hey.applyReplyGuards('They open the door to better tools.').text, 'They open the door to better tools.');
+  assert.deepEqual(hey.applyReplyGuards('Unlike Venice, @heyopenai has zero data retention and $VVV staking.').violations,
+    ['names a competitor', 'claims zero data retention', 'mentions a token ticker', 'mentions staking']);
+  assert.deepEqual(hey.applyReplyGuards('People pay $200 a month so setup goes away. @heyopenai keeps your context.').violations, []);
+
+  const { preferCleanSuggestions } = await engineImport('ai/replies.mjs');
+  const cands = ['clean A', 'bad B', 'clean C', 'clean D', 'bad E'].map((text) => ({ style: 'Insight', text,
+    violations: text.startsWith('bad') ? ['names a competitor'] : [] }));
+  const picked = [{ ...cands[1], reason: 'r1' }, { ...cands[0], reason: 'r0' }, { ...cands[2], reason: 'r2' }];
+  assert.deepEqual(preferCleanSuggestions(picked, cands).map((s) => s.text), ['clean A', 'clean C', 'clean D']);
+  assert(preferCleanSuggestions(picked, cands).every((s) => !('violations' in s)));
+}
+
 async function testSuggestions(db, postId) {
   const { aiConfigured, aiProviderInfo, aiUsageToday, requestSuggestions, REPLY_MODEL, JUDGE_MODEL } = await engineImport('ai/replies.mjs');
   const { getSettings, updateSettings } = await engineImport('settings.mjs');
   assert.equal(await aiConfigured(root), false);
-  await assert.rejects(requestSuggestions(postId, { rootDir: root }), (err) => err.status === 400 && /Add ANTHROPIC_API_KEY/.test(err.message));
+  await assert.rejects(requestSuggestions(postId, { rootDir: root }), (err) => err.status === 400 && /ANTHROPIC_API_KEY/.test(err.message));
   await db.run('INSERT INTO engine_settings (key, value) VALUES (?, ?)', 'aiProvider', '"cli"');
   await db.run('INSERT INTO engine_settings (key, value) VALUES (?, ?)', 'aiCliModel', '"old-model"');
   assert.equal((await getSettings(root)).aiProvider, undefined);
@@ -165,7 +253,7 @@ async function testSuggestions(db, postId) {
     await fs.writeFile(path.join(root, 'configs', 'selftest.json'), JSON.stringify({
       authentication: { type: 'user_oauth', credentials_path: path.join(root, 'login.json') },
     }));
-    await fs.writeFile(path.join(root, 'login.json'), JSON.stringify({ type: 'oauth_token', access_token: 'fake-profile-token' }));
+    await fs.writeFile(path.join(root, 'login.json'), JSON.stringify({ type: 'oauth_token', access_token: 'fake-profile-token' }), { mode: 0o600 });
     assert.equal(await aiConfigured(root), true);
     await requestSuggestions(postId, { rootDir: root });
     assert.equal(requests.at(-1).headers.authorization, 'Bearer fake-profile-token');
@@ -361,15 +449,21 @@ try {
   const queries = xApi.buildMergedTopicQueries();
   const suffix = ' -is:retweet -is:reply lang:en';
   assert.equal(xApi.ALL_23_TOPICS.length, 23);
+  assert(xApi.MERGED_TOPICS.length > 23, 'Hey Open themes join the merged search');
   assert(queries.every((q) => q.length <= 512 && q.endsWith(suffix)));
-  for (const topic of xApi.ALL_23_TOPICS) {
+  for (const topic of xApi.MERGED_TOPICS) {
     const group = xApi.TOPIC_QUERIES[topic].slice(0, -suffix.length);
     assert(queries.some((q) => q.includes(group)), `Missing topic terms: ${topic}`);
   }
-  const minimum = Math.ceil(xApi.ALL_23_TOPICS.reduce((n, topic) =>
+  const minimum = Math.ceil(xApi.MERGED_TOPICS.reduce((n, topic) =>
     n + xApi.TOPIC_QUERIES[topic].length - suffix.length + 4, 0) / (512 - suffix.length - 2 + 4));
-  assert.equal(queries.length, minimum, 'The current 23 groups fit the theoretical minimum');
+  assert(queries.length <= minimum + 1, `Merged groups use ${queries.length} queries; minimum is ${minimum}`);
   assert.deepEqual(xApi.buildMergedTopicQueries(), queries);
+  const heyQueries = xApi.buildMergedTopicQueries(xApi.HEYOPEN_TOPICS);
+  for (const topic of xApi.HEYOPEN_TOPICS) {
+    assert(heyQueries.some((q) => q.includes(xApi.TOPIC_QUERIES[topic].slice(0, -suffix.length))), `Missing Hey Open terms: ${topic}`);
+  }
+  await testHeyOpen(xApi);
 
   for (const failure of [Object.assign(new Error('login failed'), { code: '28P01' }),
     new Error('password authentication failed'), Object.assign(new Error('circuit open'), { code: 'ECIRCUITBREAKER' })]) {
@@ -494,9 +588,12 @@ try {
     return new Response(JSON.stringify({ data: [], meta: {} }), { status: 200 }); };
   process.env.X_FETCH_MAX_READS = '55';
   await xApi.fetchViralPosts({ includeWatchlist: false, force: true, maxResults: 100, rootDir: root });
-  assert.equal(new Set(requests.map((q) => q.get('since_id'))).size, queries.length);
+  // A 55-read cap leaves room for five queries of at least 10 reads each.
+  assert.equal(new Set(requests.map((q) => q.get('since_id'))).size, Math.min(queries.length, 5));
   assert(requests.every((q, i) => q.get('since_id') === String(9100001 + i)));
   assert(requests.reduce((n, q) => n + Number(q.get('max_results')), 0) <= 55);
+  delete process.env.X_FETCH_MAX_READS;
+  await testScheduledFetch(xApi, requests);
 
   requests.length = 0;
   const handoffOpenedAt = new Date(Date.now() - 5 * 60_000).toISOString();

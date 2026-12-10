@@ -2,6 +2,17 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import { decryptJson, encryptJson, isSupabaseReady, sbRequest } from './supabase.mjs';
+import {
+  HEYOPEN_ALL_TOPIC,
+  HEYOPEN_THEMES,
+  HEYOPEN_TOPICS,
+  heyOpenEngagementOk,
+  heyOpenRejectReason,
+  heyOpenRelevance,
+  heyOpenThemesFor,
+} from './heyopen.mjs';
+
+export { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS };
 
 export const DEFAULT_WATCHLIST_HANDLES = [
   'karpathy',
@@ -15,6 +26,9 @@ export const DEFAULT_WATCHLIST_HANDLES = [
   'levelsio',
   'VeniceAI',
   'genspark_ai',
+  // Hey Open competitor watch
+  'ErikVoorhees',
+  'chaton_app',
   'VitalikButerin',
   'NousResearch',
   'brian_armstrong',
@@ -60,6 +74,14 @@ export const CRYPTO_AI_TOPICS = [
 
 export const ALL_23_TOPICS = [...AI_TOPICS, ...CRYPTO_AI_TOPICS];
 
+const KEYWORD_SUFFIX = ' -is:retweet -is:reply lang:en';
+
+/** Topics the merged "All" search covers: the 23 AI topics plus the Hey Open themes not already covered by them. */
+export const MERGED_TOPICS = [
+  ...ALL_23_TOPICS,
+  ...HEYOPEN_THEMES.filter((t) => t.inAll !== false).map((t) => t.name),
+];
+
 export const TOPIC_QUERIES = {
   All: '(("claude code" OR codex OR "vibe coding" OR "ai agent" OR OpenClaw OR MCP OR LMArena OR "ARC-AGI" OR "SWE-bench") OR (x402 OR "Nous Research" OR "uncensored ai" OR "open weights")) -is:retweet -is:reply lang:en',
   // Tab 1: AI (12 topics)
@@ -67,12 +89,12 @@ export const TOPIC_QUERIES = {
   'AI & jobs / society': '("AI jobs" OR "white-collar" OR "future of software" OR "AI education" OR "AI policy") -is:retweet -is:reply lang:en',
   'AI for science / research': '("AI research" OR "math proof" OR interpretability OR arxiv OR "research paper" AI) -is:retweet -is:reply lang:en',
   'AI safety / security': '("AI safety" OR "AI security" OR alignment OR sandboxing OR vulnerability OR "prompt injection") -is:retweet -is:reply lang:en',
-  'Agents / computer use': '(OpenClaw OR Hermes OR MCP OR "computer use" OR "AI agent" OR "agent memory" OR "coding agent") -is:retweet -is:reply lang:en',
+  'Agents / computer use': '(OpenClaw OR Hermes OR MCP OR "computer use" OR "AI agent" OR "agent memory" OR "coding agent" OR "no-code agent") -is:retweet -is:reply lang:en',
   'Coding agents / vibe coding': '(Codex OR "Claude Code" OR Cursor OR Copilot OR "vibe coding") -is:retweet -is:reply lang:en',
   'Consumer apps / features': '(ChatGPT OR Gemini OR Claude OR "voice AI" OR "AI memory") -is:retweet -is:reply lang:en',
-  'Image / video generation': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "AI image") -is:retweet -is:reply lang:en',
+  'Image / video generation': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "AI video generator" OR "AI image") -is:retweet -is:reply lang:en',
   'Model launch / new model': '(Opus OR Sonnet OR Fable OR Gemini OR Kimi OR MiniMax OR Qwen OR DeepSeek OR Grok OR "GPT-5") -is:retweet -is:reply lang:en',
-  'Open source / open weights': '("open weights" OR "open source AI" OR Qwen OR DeepSeek OR Llama OR Gemma OR "uncensored ai") -is:retweet -is:reply lang:en',
+  'Open source / open weights': '("open weights" OR "open-weight" OR "open source AI" OR "open source model" OR "open models" OR Qwen OR DeepSeek OR GLM OR Kimi OR Llama OR Gemma) -is:retweet -is:reply lang:en',
   'Business / IPO / funding': '("AI valuation" OR "AI revenue" OR "AI funding" OR "AI IPO" OR "enterprise AI") -is:retweet -is:reply lang:en',
   'Prompting / tips / tutorials': '("Claude tips" OR "Codex tips" OR "prompting" OR "AI workflow" OR "skills setup") -is:retweet -is:reply lang:en',
   // Tab 2: Crypto x AI (11 topics)
@@ -94,15 +116,27 @@ export const TOPIC_QUERIES = {
   'Multimodal AI': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "voice AI") -is:retweet -is:reply lang:en',
   'Uncensored AI': '("uncensored ai" OR "open weights" OR "local LLM" OR Qwen OR DeepSeek OR Llama OR VeniceAI) -is:retweet -is:reply lang:en',
   Web3: '(x402 OR "ERC-8004" OR "Nous Research" OR Aethir OR Bittensor OR Virtuals OR aixbt OR Solana OR Base) -is:retweet -is:reply lang:en',
+  // Hey Open themes (backend/heyopen.mjs): one query each.
+  ...Object.fromEntries(HEYOPEN_THEMES.map((t) => [t.name, `${t.query}${KEYWORD_SUFFIX}`])),
 };
 
-const KEYWORD_SUFFIX = ' -is:retweet -is:reply lang:en';
+/** A Hey Open digest looks at the last 3 hours (or since the last fetch). */
+const HEYOPEN_HOURS_BACK = 3;
+const MAX_KEYWORD_PAGES = 5;
+const isHeyOpenTopic = (topic) => topic === HEYOPEN_ALL_TOPIC || HEYOPEN_TOPICS.includes(topic);
 const keywordCursorsInMemory = new Map();
 const queryKey = (query) => crypto.createHash('sha256').update(query).digest('hex');
 
 // Pack whole term groups so nested AND/OR expressions keep their meaning.
-export function buildMergedTopicQueries() {
-  const groups = ALL_23_TOPICS.map((name) => TOPIC_QUERIES[name].slice(0, -KEYWORD_SUFFIX.length))
+const mergedQueryCache = new Map();
+export function buildMergedTopicQueries(topics = MERGED_TOPICS) {
+  const cacheKey = topics.join('\n');
+  if (!mergedQueryCache.has(cacheKey)) mergedQueryCache.set(cacheKey, packTopicQueries(topics));
+  return [...mergedQueryCache.get(cacheKey)];
+}
+
+function packTopicQueries(topics) {
+  const groups = topics.map((name) => TOPIC_QUERIES[name].slice(0, -KEYWORD_SUFFIX.length))
     .sort((a, b) => b.length - a.length || (a < b ? -1 : a > b ? 1 : 0));
   const capacity = 512 - KEYWORD_SUFFIX.length - 2 + 4;
   const lowerBound = Math.ceil(groups.reduce((n, g) => n + g.length + 4, 0) / capacity);
@@ -277,9 +311,16 @@ function engagementRank(p) {
   return (p.likes || 0) + (p.reposts || 0) * 2 + (p.replies || 0) * 1.5;
 }
 
+/** Engagement, boosted for posts in the conversations Hey Open wants to be part of. */
+function relevanceRank(p) {
+  return engagementRank(p) * (1 + 0.3 * (p.heyOpenScore || 0));
+}
+
 // Only for local testing against a fake X server; never set in production.
 const X_API_BASE = (process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
-const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet,referenced_tweets,conversation_id';
+const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet,referenced_tweets,conversation_id,possibly_sensitive';
+// created_at lets the filters skip brand-new (often bot) accounts; extra fields cost nothing.
+const USER_FIELDS = 'name,username,public_metrics,verified,created_at';
 const TWEET_EXPANSIONS = 'author_id,attachments.media_keys';
 
 /** Put each post's media types (photo/video/animated_gif) on the post itself. */
@@ -314,7 +355,7 @@ export async function runXSearch({
     // Extra fields cost nothing (X bills per post returned) and feed the learning engine.
     'tweet.fields': TWEET_FIELDS,
     expansions: TWEET_EXPANSIONS,
-    'user.fields': 'name,username,public_metrics,verified',
+    'user.fields': USER_FIELDS,
     'media.fields': 'type',
   };
   if (sinceId && /^\d+$/.test(String(sinceId))) {
@@ -370,7 +411,7 @@ export async function lookupTweets({ ids, rootDir = process.cwd() }) {
     ids: clean.join(','),
     'tweet.fields': TWEET_FIELDS,
     expansions: TWEET_EXPANSIONS,
-    'user.fields': 'name,username,public_metrics,verified',
+    'user.fields': USER_FIELDS,
     'media.fields': 'type',
   });
   const response = await fetch(`${X_API_BASE}/2/tweets?${params.toString()}`, {
@@ -393,8 +434,13 @@ export async function lookupTweets({ ids, rootDir = process.cwd() }) {
  * keyword search). The engine turns this off: it needs brand-new posts, before
  * they have views, to catch them early.
  */
-export function mapTweets({ tweets, users, source, priority, topic, existingSet, now, applyFilters = true }) {
+export function mapTweets({ tweets, users, source, priority, topic, existingSet, now, applyFilters = true, stats = null }) {
   const usersById = new Map(users.map((u) => [u.id, u]));
+  // Counts why posts were dropped, for the fetch summary.
+  const drop = (reason) => {
+    if (stats) stats[reason] = (stats[reason] || 0) + 1;
+    return null;
+  };
 
   return tweets
     .map((tweet, idx) => {
@@ -411,9 +457,8 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         return null;
       }
       if (applyFilters && source === 'Keyword Search' && EXCLUDED_TOPIC_REGEX.test(tweet.text || '')) {
-        return null;
+        return drop('off-topic');
       }
-      existingSet.add(tweetUrl.toLowerCase());
 
       const metrics = tweet.public_metrics || {};
       const likes = metrics.like_count ?? 0;
@@ -425,18 +470,34 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
 
       const createdAt = tweet.created_at ? new Date(tweet.created_at) : new Date(now);
       const ageMin = Math.max(1, Math.round((now - createdAt.getTime()) / 60000));
+      const followers = user.public_metrics?.followers_count ?? 0;
+      const fullText = tweet.note_tweet?.text || tweet.text || '';
+      const heyOpenThemes = heyOpenThemesFor(fullText, username);
+      const mediaTypes = tweet._mediaTypes || [];
+      const cashtagCount = (tweet.entities?.cashtags || []).length;
+      const hashtagCount = (tweet.entities?.hashtags || []).length;
       if (applyFilters) {
         if (ageMin > 24 * 60) {
-          return null;
+          return drop('older than 24h');
         }
-        if (views < MIN_POST_VIEWS) {
-          return null;
-        }
-        if (source === 'Keyword Search' && likes < 10) {
-          return null;
+        const keyword = source === 'Keyword Search';
+        if (keyword && heyOpenThemes.length) {
+          // Hey Open posts: lower view bar (3-hour digest), but spam, bots and explicit media are dropped.
+          const candidate = { text: tweet.text, fullText, handle, likes, views, authorFollowers: followers, mediaTypes,
+            cashtagCount, hashtagCount, heyOpenThemes, possiblySensitive: tweet.possibly_sensitive };
+          const reason = heyOpenRejectReason(candidate, user, now);
+          if (reason) return drop(reason);
+          if (!heyOpenEngagementOk(candidate)) return drop('low engagement');
+        } else {
+          if (views < MIN_POST_VIEWS) {
+            return drop(`under ${MIN_POST_VIEWS} views`);
+          }
+          if (keyword && likes < 10) {
+            return drop('under 10 likes');
+          }
         }
       }
-      const followers = user.public_metrics?.followers_count ?? 0;
+      existingSet.add(tweetUrl.toLowerCase());
       const momentum = Math.max(1, Math.round(views / ageMin));
       const weightedEng = likes + reposts * 2 + replies * 1.5;
       const breakoutRatio = followers > 0 ? weightedEng / followers : 0;
@@ -448,7 +509,8 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
           : 'Normal';
 
       const categories = classifyCategories(tweet.text || '', topic);
-      const subtopic = classifySubtopic(tweet.text || '', topic);
+      const subtopic = classifySubtopic(tweet.text || '', isHeyOpenTopic(topic) ? '' : topic);
+      const heyOpenScore = heyOpenRelevance(heyOpenThemes);
 
       const initials =
         authorName
@@ -486,7 +548,7 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         why:
           priority === 'High'
             ? `High-Priority Watchlist (${handle}) · ${likes.toLocaleString()} likes, ${views.toLocaleString()} views (${momentum.toLocaleString()} views/min).`
-            : `Live AI / Viral Search · ${likes.toLocaleString()} likes, ${views.toLocaleString()} views (${momentum.toLocaleString()} views/min).`,
+            : `${heyOpenThemes.length ? `Hey Open: ${heyOpenThemes.map((t) => t.replace(/^Hey Open: /, '')).join(', ')} · ` : 'Live AI / Viral Search · '}${likes.toLocaleString()} likes, ${views.toLocaleString()} views (${momentum.toLocaleString()} views/min).`,
         // Written by Claude (backend/engine/ai/replies.mjs), not templates.
         aiSuggestions: [],
         status: 'New',
@@ -499,12 +561,16 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         postedAt: createdAt.toISOString(),
         quotes,
         bookmarks,
-        fullText: tweet.note_tweet?.text || tweet.text || '',
-        mediaTypes: tweet._mediaTypes || [],
+        fullText,
+        mediaTypes,
         isLongPost: Boolean(tweet.note_tweet),
         urls: (tweet.entities?.urls || []).map((u) => u.expanded_url || u.url || '').filter(Boolean),
-        hashtagCount: (tweet.entities?.hashtags || []).length,
-        cashtagCount: (tweet.entities?.cashtags || []).length,
+        hashtagCount,
+        cashtagCount,
+        possiblySensitive: Boolean(tweet.possibly_sensitive),
+        // Hey Open themes this post belongs to and how closely it fits (backend/heyopen.mjs).
+        heyOpenThemes,
+        heyOpenScore,
       };
       Object.defineProperty(post, 'raw', { value: {
         tweet: tweet._raw?.tweet || tweet,
@@ -1652,9 +1718,21 @@ function maxTweetId(a, b) {
 }
 
 export const MIN_POST_VIEWS = 3000;
-export const DAILY_BUDGET_USD = 100;
-export const TWO_DAY_BUDGET_USD = 200;
 const READ_COST_USD = 0.005;
+/**
+ * The X read plan: 4 days at $37.50 a day (7,500 post reads at $0.005).
+ * Every reader shares this daily cap: the app's fetches, the scheduled
+ * Hey Open fetch and the engine worker (via the shared ledger).
+ */
+export const READ_PLAN = Object.freeze({
+  name: '4-Day Plan',
+  days: 4,
+  dailyReads: 7500,
+  dailyUsd: 37.5,
+  totalUsd: 150,
+});
+export const DAILY_BUDGET_USD = READ_PLAN.dailyUsd;
+export const TWO_DAY_BUDGET_USD = READ_PLAN.dailyUsd * 2;
 const UTC_SLOT_MS = 30 * 60 * 1000;
 let lastUtcSlotInMemory = 0;
 
@@ -1766,8 +1844,15 @@ export async function fetchViralPosts({
   watchlistSinceId = '',
   keywordSinceId = '',
   force = false,
+  // How far back keyword search looks when there is no cursor yet. Hey Open topics default to 3 hours.
+  hoursBack,
+  // Most posts this fetch may buy (default X_FETCH_MAX_READS, else 300).
+  maxReads,
+  // Engine ledger category the reads are filed under ('digest' for the scheduled fetch).
+  ledgerCategory = 'discovery',
   rootDir = process.cwd(),
 } = {}) {
+  const windowHours = Number(hoursBack) > 0 ? Number(hoursBack) : isHeyOpenTopic(topic) ? HEYOPEN_HOURS_BACK : 24;
   const env = loadEnvFile(rootDir);
   const bearerToken = cleanEnvToken(env.X_API_BEARER_TOKEN);
   if (!bearerToken) {
@@ -1874,6 +1959,8 @@ export async function fetchViralPosts({
   const allPosts = [];
   const rawArchiveItems = [];
   const queriesUsed = [];
+  const filteredOut = {};
+  const queryErrors = [];
   let nextWatchlistSinceId = watchlistSinceId || null;
   let nextKeywordSinceId = keywordSinceId || null;
 
@@ -1925,6 +2012,7 @@ export async function fetchViralPosts({
         topic,
         existingSet,
         now,
+        stats: filteredOut,
       });
       allPosts.push(...wlMapped);
     }
@@ -1944,6 +2032,8 @@ export async function fetchViralPosts({
       ]
     : topic === 'All'
     ? buildMergedTopicQueries().map((query) => ({ topicName: 'All', query }))
+    : topic === HEYOPEN_ALL_TOPIC
+    ? buildMergedTopicQueries(HEYOPEN_TOPICS).map((query) => ({ topicName: HEYOPEN_ALL_TOPIC, query }))
     : [{ topicName: topic, query: TOPIC_QUERIES[topic] || TOPIC_QUERIES.All }];
 
   const remainingBudgetReads = Math.floor(
@@ -1957,30 +2047,47 @@ export async function fetchViralPosts({
     throw err;
   }
 
-  const configuredCap = Number(env.X_FETCH_MAX_READS ?? 300);
+  const configuredCap = Number(maxReads ?? env.X_FETCH_MAX_READS ?? 300);
   const fetchCap = Number.isFinite(configuredCap) ? Math.max(0, Math.floor(configuredCap)) : 300;
   const keywordReadCap = Math.max(0, Math.min(fetchCap, remainingBudgetReads - totalReadCount));
   const activeTopicItems = keywordTopicItems.slice(0, Math.floor(keywordReadCap / 10));
-  const perQueryMax = Math.min(100, Math.max(10, Number(maxResults) || 100),
-    Math.floor(keywordReadCap / Math.max(1, activeTopicItems.length)));
+  const perQueryBudget = Math.floor(keywordReadCap / Math.max(1, activeTopicItems.length));
+  const perQueryMax = Math.min(100, Math.max(10, Number(maxResults) || 100), perQueryBudget);
   for (const item of activeTopicItems) {
     queriesUsed.push(item.query);
     const key = queryKey(item.query);
     const args = { bearerToken, searchQuery: item.query, maxResults: perQueryMax, sortOrder: 'relevancy',
-      sinceId: syncCursors.keywordCursors[key] || (trimmedQ ? keywordSinceId : '') };
+      hoursBack: windowHours, sinceId: syncCursors.keywordCursors[key] || (trimmedQ ? keywordSinceId : '') };
     let kwRes;
     try {
-      kwRes = await runXSearch(args);
+      try {
+        kwRes = await runXSearch(args);
+      } catch (err) {
+        if (!args.sinceId || !isOldCursorError(err)) throw err;
+        args.sinceId = '';
+        kwRes = await runXSearch(args);
+      }
+      // Larger budgets (the scheduled fetch) page further into busy queries, up to their share.
+      let pages = 1;
+      while (kwRes.nextToken && pages < MAX_KEYWORD_PAGES && kwRes.tweets.length + 10 <= perQueryBudget) {
+        const more = await runXSearch({ ...args, nextToken: kwRes.nextToken,
+          maxResults: Math.min(100, perQueryBudget - kwRes.tweets.length) });
+        pages += 1;
+        kwRes = { ...more, tweets: [...kwRes.tweets, ...more.tweets], users: [...kwRes.users, ...more.users],
+          newestId: maxTweetId(kwRes.newestId, more.newestId) };
+      }
     } catch (err) {
-      if (!args.sinceId || !isOldCursorError(err)) throw err;
-      kwRes = await runXSearch({ ...args, sinceId: '' });
+      // One rejected query (e.g. an operator the X plan lacks) must not sink the whole fetch.
+      if (err?.status !== 400 || activeTopicItems.length < 2) throw err;
+      queryErrors.push({ query: item.query, error: err.message });
+      continue;
     }
     totalReadCount += kwRes.tweets.length;
     // Charge each successful read even if a later query fails.
     await recordDailySpendAsync(kwRes.tweets.length, rootDir);
     try {
-      await recordResult({ tweets: kwRes.tweets, category: 'discovery', endpoint: 'search/recent',
-        note: 'app topic fetch', shared: false }, rootDir);
+      await recordResult({ tweets: kwRes.tweets, category: ledgerCategory, endpoint: 'search/recent',
+        note: ledgerCategory === 'digest' ? 'scheduled Hey Open fetch' : 'app topic fetch', shared: false }, rootDir);
     } catch {
       // The app also works when the engine database is not configured.
     }
@@ -1994,17 +2101,19 @@ export async function fetchViralPosts({
       await saveKeywordCursors(cursorUpdates, rootDir);
     }
     const kwMapped = mapTweets({ tweets: uniqueTweets(kwRes.tweets), users: kwRes.users,
-      source: 'Keyword Search', priority: 'Normal', topic: item.topicName || topic, existingSet, now });
+      source: 'Keyword Search', priority: 'Normal', topic: item.topicName || topic, existingSet, now, stats: filteredOut });
     allPosts.push(...kwMapped);
   }
 
-  // Sort: High-Priority Watchlist first, then engagement descending
+  // Sort: High-Priority Watchlist first, then engagement boosted by Hey Open relevance
   allPosts.sort((a, b) => {
     const aPri = a.priority === 'High' || a.source === 'Watchlist' ? 1 : 0;
     const bPri = b.priority === 'High' || b.source === 'Watchlist' ? 1 : 0;
     if (aPri !== bPri) return bPri - aPri;
-    return engagementRank(b) - engagementRank(a);
+    return relevanceRank(b) - relevanceRank(a);
   });
+  const themeCounts = {};
+  for (const p of allPosts) for (const t of p.heyOpenThemes || []) themeCounts[t] = (themeCounts[t] || 0) + 1;
 
   const durationMs = Date.now() - startedAt;
   const budgetAfter = await getBudgetStatusAsync(rootDir);
@@ -2042,6 +2151,12 @@ export async function fetchViralPosts({
       addedCount: allPosts.length,
       watchlistCount: allPosts.filter((p) => p.source === 'Watchlist').length,
       keywordCount: allPosts.filter((p) => p.source === 'Keyword Search').length,
+      // Why fetched posts were left out (spam, bots, low engagement, explicit media...).
+      filteredOut,
+      // How many kept posts fall in each Hey Open theme.
+      heyOpenThemeCounts: themeCounts,
+      queryErrors,
+      windowHours,
       readCostUsd: Number((totalReadCount * 0.005).toFixed(3)),
       durationMs,
       dailyBudget: budgetAfter,

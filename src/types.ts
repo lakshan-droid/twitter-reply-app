@@ -86,6 +86,10 @@ export interface TweetPost {
   avatarTone: 'coral' | 'slate' | 'emerald' | 'indigo';
   categories: TopicCategory[];
   subtopic?: string;
+  /** Hey Open themes this post belongs to, e.g. 'Hey Open: Unified memory'. */
+  heyOpenThemes?: string[];
+  /** How closely the post fits Hey Open's themes (0 = not at all). */
+  heyOpenScore?: number;
   viralStatus?: 'Viral' | 'Rising' | 'Normal';
   source: 'Keyword Search' | 'Watchlist';
   text: string;
