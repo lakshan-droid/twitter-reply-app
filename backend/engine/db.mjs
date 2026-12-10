@@ -299,6 +299,13 @@ function schema(d) {
         `ALTER TABLE engine_posts ADD COLUMN ai_reasons TEXT`,
       ],
     },
+    {
+      version: 5,
+      name: 'lazy post term memory',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN terms TEXT`,
+      ],
+    },
   ];
 }
 

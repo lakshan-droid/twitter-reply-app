@@ -12,7 +12,7 @@ const envKeys = ['ENGINE_DB_PATH', 'SUPABASE_DB_URL', 'DATABASE_URL', 'SUPABASE_
   'SUPABASE_SERVICE_ROLE_KEY', 'VERCEL', 'AWS_LAMBDA_FUNCTION_NAME', 'ENGINE_DAILY_READ_CAP', 'X_API_BEARER_TOKEN',
   'X_FETCH_MAX_READS', 'X_API_BASE_URL',
   'ANTHROPIC_API_KEY',
-  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CONFIG_DIR'];
+  'ANTHROPIC_AUTH_TOKEN', 'ANTHROPIC_PROFILE', 'ANTHROPIC_BASE_URL', 'ANTHROPIC_CONFIG_DIR', 'ENGINE_MCP_TOKEN'];
 const savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
 for (const key of envKeys) delete process.env[key];
 process.env.ENGINE_DB_PATH = file;
@@ -26,6 +26,7 @@ delete process.env.ANTHROPIC_PROFILE;
 // Never use a developer's login profile or API endpoint during the self-test.
 process.env.ANTHROPIC_CONFIG_DIR = root;
 process.env.ANTHROPIC_BASE_URL = 'http://127.0.0.1:1';
+delete process.env.SUPABASE_URL;
 const engineImport = (name) => import(pathToFileURL(path.join(repo, 'backend/engine', name)).href);
 let closeAll;
 
@@ -267,7 +268,7 @@ try {
   // The empty temporary root avoids .env entirely; no production connection is possible.
   const db = await database.getDb(root);
   assert.equal(db.dialect, 'sqlite');
-  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3]);
+  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5]);
   let seed = 1729;
   const random = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const accounts = [];
@@ -400,18 +401,18 @@ try {
   const user = { id: 'author', username: 'test0', name: 'Test Zero', public_metrics: { followers_count: 1500 } };
   let response = { tweets: [knownTweet, { ...knownTweet, id: '9000000' }], users: [user], newestId: '9000000' };
   const gateway = createXGateway({ clock: () => now, search: async (args) => { calls.push(args); return response; } });
-  const request = { key: 'selftest', query: 'AI', maxResults: 10, category: 'discovery', bearerToken: 'stub' };
-  const first = await gateway.gatewaySearch(request, root);
+  const gwRequest = { key: 'selftest', query: 'AI', maxResults: 10, category: 'discovery', bearerToken: 'stub' };
+  const first = await gateway.gatewaySearch(gwRequest, root);
   assert.equal(first.duplicates, 1);
   assert.equal(calls[0].sinceId, '');
   assert.equal(await database.getState(db, 'xcursor:selftest'), '9000000');
   const countBefore = Number((await db.get('SELECT COUNT(*) AS n FROM engine_reads')).n);
-  assert((await gateway.gatewaySearch(request, root)).cached);
+  assert((await gateway.gatewaySearch(gwRequest, root)).cached);
   assert.equal(calls.length, 1);
   assert.equal(Number((await db.get('SELECT COUNT(*) AS n FROM engine_reads')).n), countBefore);
   now += 60_000;
   response = { tweets: [], users: [], newestId: null };
-  await gateway.gatewaySearch(request, root);
+  await gateway.gatewaySearch(gwRequest, root);
   assert.equal(calls[1].sinceId, '9000000');
   assert.equal(await database.getState(db, 'xcursor:selftest'), '9000000');
   const budget = await getBudgetStatus(root);
@@ -439,26 +440,26 @@ try {
   const stale = createXGateway({ search: async (args) => { staleCalls.push(args);
     if (args.sinceId) throw Object.assign(new Error('since_id is too old'), { status: 400 });
     return { tweets: [], users: [], meta: { newest_id: '9000001' } }; } });
-  await stale.gatewaySearch({ ...request, minIntervalMs: 0 }, root);
+  await stale.gatewaySearch({ ...gwRequest, minIntervalMs: 0 }, root);
   assert.equal(staleCalls.length, 2);
   assert.equal(staleCalls[1].sinceId, '');
   assert.equal(await database.getState(db, 'xcursor:selftest'), '9000001');
   let badCalls = 0;
   const badQuery = createXGateway({ search: async () => { badCalls += 1;
     throw Object.assign(new Error('Invalid query syntax'), { status: 400 }); } });
-  await assert.rejects(badQuery.gatewaySearch({ ...request, minIntervalMs: 0 }, root), /Invalid query/);
+  await assert.rejects(badQuery.gatewaySearch({ ...gwRequest, minIntervalMs: 0 }, root), /Invalid query/);
   assert.equal(badCalls, 1, 'Unrelated HTTP 400 errors must not retry');
 
   const pageCalls = [];
   const paged = createXGateway({ search: async (args) => { pageCalls.push(args);
     return { tweets: [], users: [], newestId: args.nextToken ? '9000002' : '9000003',
       nextToken: args.nextToken ? null : 'page2' }; } });
-  await paged.gatewaySearch({ ...request, minIntervalMs: 0 }, root);
-  await paged.gatewaySearch({ ...request, nextToken: 'page2' }, root);
+  await paged.gatewaySearch({ ...gwRequest, minIntervalMs: 0 }, root);
+  await paged.gatewaySearch({ ...gwRequest, nextToken: 'page2' }, root);
   assert(pageCalls.every((c) => c.sinceId === '9000001'), 'Pagination retains the original since_id');
   assert.equal(await database.getState(db, 'xcursor:selftest'), '9000003');
-  const concurrent = await Promise.all([gateway.gatewaySearch({ ...request, key: 'concurrent' }, root),
-    gateway.gatewaySearch({ ...request, key: 'concurrent' }, root)]);
+  const concurrent = await Promise.all([gateway.gatewaySearch({ ...gwRequest, key: 'concurrent' }, root),
+    gateway.gatewaySearch({ ...gwRequest, key: 'concurrent' }, root)]);
   assert.equal(concurrent.filter((r) => r.cached).length, 1);
   const lookup = createXGateway({ lookup: async () => ({ tweets: [knownTweet], users: [user] }) });
   assert.equal((await lookup.gatewayLookup({ ids: [knownTweet.id], category: 'recheck' }, root)).duplicates, 1);
@@ -536,7 +537,181 @@ try {
   assert.equal(savedCursors.lastUtcSlot, 42);
   resetSupabaseReadyCache();
   console.log(`X cost checks passed: ${queries.length} merged queries; cursors, duplicate ledger, raw JSON, verification cache and DB auth backoff.`);
-  await testSuggestions(db, posts[0].id);
+  // The suggestion test talks to its own local fake Claude server, so give it real fetch for the duration.
+  const stubbedFetch = globalThis.fetch;
+  globalThis.fetch = originalFetch;
+  try { await testSuggestions(db, posts[0].id); } finally { globalThis.fetch = stubbedFetch; }
+  // Exercise MCP without a listener, a real token, .env, or external requests.
+  const { handleMcpRequest } = await engineImport('mcp/server.mjs');
+  const { indexPostTerms, findSimilarPosts, accountProfile } = await engineImport('memory.mjs');
+  process.env.ENGINE_MCP_TOKEN = 'selftest-only-token';
+  let requestId = 0;
+  async function rpc(message, options = {}) {
+    const req = {
+      method: options.method || 'POST',
+      headers: { authorization: `Bearer ${process.env.ENGINE_MCP_TOKEN}`, ...options.headers },
+      body: options.raw ?? message,
+      socket: { remoteAddress: options.ip || 'selftest' },
+    };
+    if (options.stream) {
+      delete req.body;
+      req[Symbol.asyncIterator] = async function* () {
+        for (const chunk of options.stream) yield Buffer.from(chunk);
+      };
+    }
+    const res = {
+      writeHead(status, headers) { this.status = status; this.headers = headers; },
+      end(body) { this.raw = body; this.body = body ? JSON.parse(body) : undefined; },
+    };
+    await handleMcpRequest(req, res, { rootDir: root });
+    return res;
+  }
+  const request = (method, params = {}, options) => rpc({ jsonrpc: '2.0', id: ++requestId, method, params }, options);
+  const tool = (name, args = {}) => request('tools/call', { name, arguments: args });
+  function output(response) {
+    assert.equal(response.status, 200);
+    assert.equal(response.body.error, undefined, JSON.stringify(response.body.error));
+    assert.equal(response.body.result.content[0].type, 'text');
+    return JSON.parse(response.body.result.content[0].text);
+  }
+  const initialized = await request('initialize', { protocolVersion: '2025-06-18', capabilities: {}, clientInfo: { name: 'selftest', version: '1' } });
+  assert.equal(initialized.body.result.protocolVersion, '2025-06-18');
+  assert.equal(initialized.body.result.serverInfo.name, 'replyhub-engine');
+  assert.deepEqual(initialized.body.result.capabilities, { tools: {} });
+  const notification = await rpc({ jsonrpc: '2.0', method: 'notifications/initialized' });
+  assert.equal(notification.status, 202);
+  assert.equal(notification.raw, undefined);
+  assert.deepEqual((await request('ping')).body.result, {});
+  const streamed = await rpc(undefined, { stream: ['{"jsonrpc":"2.0",', '"id":"streamed","method":"ping"}'] });
+  assert.equal(streamed.body.id, 'streamed');
+  assert.deepEqual(streamed.body.result, {});
+  const listed = (await request('tools/list')).body.result.tools;
+  assert.deepEqual(listed.map((entry) => entry.name).sort(), [
+    'get_hot_posts', 'get_post', 'get_post_history', 'find_similar_posts', 'get_account_profile',
+    'search_news', 'get_patterns', 'get_budget', 'save_draft',
+  ].sort());
+  function checkSchema(schema) {
+    assert(['object', 'array', 'string', 'integer', 'number', 'boolean'].includes(schema.type));
+    if (schema.type === 'object') {
+      assert.equal(schema.additionalProperties, false);
+      assert(Array.isArray(schema.required));
+      assert(schema.required.every((key) => Object.hasOwn(schema.properties, key)));
+      Object.values(schema.properties).forEach(checkSchema);
+    } else if (schema.type === 'array') {
+      assert(schema.minItems <= schema.maxItems);
+      checkSchema(schema.items);
+    } else if (schema.type === 'string') assert(schema.minLength <= schema.maxLength);
+    else if (schema.type !== 'boolean') assert(schema.minimum <= schema.maximum);
+  }
+  listed.forEach((entry) => { checkSchema(entry.inputSchema); assert.equal(entry.annotations.readOnlyHint, entry.name !== 'save_draft'); });
+  assert.equal(await indexPostTerms(root), 500, 'Lazy cache writes are capped per call');
+  assert.equal(Number((await db.get('SELECT COUNT(*) AS n FROM engine_posts WHERE terms IS NOT NULL')).n), 500);
+  const fixtures = [
+    ['mcp-exact', 'Quantum battery storage breakthrough', 1, 0.95],
+    ['mcp-partial', 'Quantum processor benchmark research', 2, 0.75],
+    ['mcp-other', 'Gardening compost tomato harvest', 3, 0.8],
+    ['mcp-old', 'Quantum battery storage breakthrough', 90 * 24, 0.99],
+  ];
+  for (const [id, text, hours, score] of fixtures) {
+    await db.run(`INSERT INTO engine_posts (x_post_id, account_id, author_handle, author_name, text, tweet_url, source, posted_at,
+      viral_score, is_viral, outcome_engagement, viral_reason) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    id, accounts[0].id, '@test0', 'Test Zero', text, `https://example.invalid/${id}`, 'selftest',
+    new Date(Date.now() - hours * 3_600_000).toISOString(), score, 1, 1234, 'Above baseline');
+  }
+  const exact = await db.get('SELECT id FROM engine_posts WHERE x_post_id = ?', 'mcp-exact');
+  await db.run('INSERT INTO engine_predictions (post_id, made_at, age_min, model, score) VALUES (?, ?, ?, ?, ?)', exact.id, '2026-01-01T00:00:00.000Z', 5, 'first', 0.2);
+  await db.run('INSERT INTO engine_predictions (post_id, made_at, age_min, model, score) VALUES (?, ?, ?, ?, ?)', exact.id, '2026-01-01T00:01:00.000Z', 15, 'later', 0.95);
+  const hot = output(await tool('get_hot_posts', { hours: 24, minChance: 0.7, limit: 2 }));
+  assert.deepEqual(hot.map((p) => p.x_post_id), ['mcp-exact', 'mcp-other']);
+  assert.equal(hot[0].untrusted_text.text, fixtures[0][1]);
+  assert.equal(hot[0].text, undefined);
+  const similar = output(await tool('find_similar_posts', { text: fixtures[0][1] }));
+  assert.equal(similar[0].x_post_id, 'mcp-exact');
+  assert(Math.abs(similar[0].similarity - 1) < 1e-12);
+  assert(similar[0].similarity > similar[1].similarity);
+  assert.equal(similar[0].viral_score, 0.2, 'Memory must return first-look score, not the final score');
+  assert.equal(similar[0].outcome_engagement, 1234);
+  assert.equal(similar[0].is_viral, 1);
+  assert(!similar.some((p) => p.x_post_id === 'mcp-old'));
+  assert(Array.isArray(JSON.parse((await db.get('SELECT terms FROM engine_posts WHERE id = ?', exact.id)).terms)));
+  assert.deepEqual(await findSimilarPosts({ text: 'the and of' }, root), []);
+  assert.deepEqual(await findSimilarPosts({ text: fixtures[0][1], accountId: accounts[1].id }, root), []);
+  assert.deepEqual(await findSimilarPosts({ text: fixtures[0][1], days: 1 }, root), similar);
+  const wider = await findSimilarPosts({ text: fixtures[0][1], days: 120 }, root);
+  assert(wider.some((p) => p.x_post_id === 'mcp-old'));
+  assert.equal(wider.find((p) => p.x_post_id === 'mcp-partial').similarity, similar[1].similarity, 'Candidate window must not change the 60-day IDF');
+  const profile = output(await tool('get_account_profile', { handle: '@TEST0' }));
+  assert.equal(profile.id, accounts[0].id);
+  assert.equal(profile.baseline.samples, 200);
+  assert(profile.recent_posts.some((p) => p.x_post_id === 'mcp-exact'), 'Recent posts include the newest fixture');
+  assert(profile.hit_rate >= 0 && profile.hit_rate <= 1);
+  assert.equal(await accountProfile(-1, root), null);
+  const history = output(await tool('get_post_history', { xPostId: 'mcp-exact' }));
+  assert.deepEqual(history.predictions.map((p) => p.score), [0.2, 0.95]);
+  const seededHistory = output(await tool('get_post_history', { xPostId: '1000000' }));
+  assert(seededHistory.snapshots.length >= 13, 'Seeded history keeps every simulated snapshot');
+  const drafts = [{ style: 'Insight', text: 'A'.repeat(280) }, { style: 'Question', text: 'What changes at scale?' }];
+  assert.equal(output(await tool('save_draft', { xPostId: 'mcp-exact', drafts, reason: 'Relevant engineering discussion' })).saved, 2);
+  const saved = await db.get('SELECT * FROM engine_posts WHERE id = ?', exact.id);
+  assert.deepEqual(JSON.parse(saved.ai_suggestions), drafts.map((d) => d.text));
+  assert.deepEqual(JSON.parse(saved.ai_styles), drafts.map((d) => d.style));
+  assert.equal(saved.ai_status, 'ready');
+  assert.equal(saved.ai_model, 'mcp');
+  assert(saved.ai_generated_at);
+  const detail = output(await tool('get_post', { xPostId: 'mcp-exact' }));
+  assert.deepEqual(detail.untrusted_text.suggestions, drafts.map((d) => d.text));
+  for (const invalid of [
+    { drafts: [{ style: 'Insight', text: 'A'.repeat(281) }] },
+    { drafts: Array(4).fill(drafts[0]) }, { drafts: [] },
+    { drafts: [{ style: 'Insight', text: '   ' }] },
+    { drafts: [{ ...drafts[0], publish: true }] }, { reason: '' },
+    { xPostId: 'missing-post' }, { publish: true },
+  ]) {
+    const failed = await tool('save_draft', { xPostId: 'mcp-exact', drafts, reason: 'Test', ...invalid });
+    assert.equal(failed.body.error.code, -32602);
+  }
+  assert.equal((await db.get('SELECT ai_suggestions FROM engine_posts WHERE id = ?', exact.id)).ai_suggestions, saved.ai_suggestions);
+  for (const args of [{ limit: '2' }, { limit: 0 }, { minChance: 2 }, { hours: -1 }, { unknown: true }, null]) {
+    assert.equal((await tool('get_hot_posts', args)).body.error.code, -32602);
+  }
+  assert.equal((await tool('find_similar_posts')).body.error.code, -32602);
+  assert.equal((await tool('unknown_tool')).body.error.code, -32602);
+  const source = await db.get('INSERT INTO engine_news_sources (name, kind, url) VALUES (?, ?, ?) RETURNING id', 'Selftest', 'rss', 'https://example.invalid/feed');
+  const story = await db.get(`INSERT INTO engine_news_stories (title, first_seen_at, last_seen_at, heat) VALUES (?, ?, ?, ?) RETURNING id`,
+    'Untrusted headline', database.nowIso(), database.nowIso(), 4);
+  await db.run('INSERT INTO engine_news_items (source_id, guid, title, summary, story_id) VALUES (?, ?, ?, ?, ?)',
+    source.id, 'selftest-news', 'Outside headline', 'Literal 100% quantum milestone', story.id);
+  const news = output(await tool('search_news', { query: '100%', hotOnly: true }));
+  assert.equal(news.length, 1);
+  assert.equal(news[0].untrusted_text.title, 'Untrusted headline');
+  assert.equal(news[0].items[0].untrusted_text.summary, 'Literal 100% quantum milestone');
+  assert.equal(news[0].items[0].summary, undefined);
+  assert.deepEqual(output(await tool('search_news', { query: '100_' })), []);
+  assert.deepEqual(output(await tool('get_patterns')).model.metrics, metrics);
+  assert.equal(typeof output(await tool('get_budget')).remaining, 'number');
+  assert.equal((await request('ping', {}, { headers: { authorization: 'Bearer bad' } })).status, 401);
+  assert.equal((await request('ping', {}, { headers: { authorization: '' } })).status, 401);
+  delete process.env.ENGINE_MCP_TOKEN;
+  const disabled = await request('ping');
+  assert.equal(disabled.status, 503);
+  assert.equal(disabled.body.error.message, 'MCP disabled');
+  process.env.ENGINE_MCP_TOKEN = 'selftest-only-token';
+  assert.equal((await request('ping', {}, { method: 'GET' })).status, 405);
+  assert.equal((await request('ping', {}, { headers: { 'mcp-protocol-version': 'invalid' } })).status, 400);
+  assert.equal((await request('unknown_method')).body.error.code, -32601);
+  assert.equal((await rpc({}, { raw: '{' })).body.error.code, -32700);
+  assert.equal((await rpc([])).body.error.code, -32600);
+  assert.equal((await rpc({ jsonrpc: '2.0', id: 1, method: 'ping', params: null })).body.error.code, -32600);
+  assert.equal((await rpc({}, { raw: 'x'.repeat(65_537) })).status, 413);
+  assert.equal((await rpc(undefined, { stream: ['x'.repeat(32_768), 'x'.repeat(32_769)] })).status, 413);
+  // A notification cannot silently mutate suggestions.
+  assert.equal((await rpc({ jsonrpc: '2.0', method: 'tools/call', params: { name: 'save_draft', arguments: { xPostId: 'mcp-exact', drafts: [drafts[1]], reason: 'Ignored' } } })).status, 202);
+  assert.equal((await db.get('SELECT ai_suggestions FROM engine_posts WHERE id = ?', exact.id)).ai_suggestions, saved.ai_suggestions);
+  for (let i = 0; i < 120; i += 1) assert.equal((await request('ping', {}, { ip: 'rate-selftest' })).status, 200);
+  const limited = await request('ping', {}, { ip: 'rate-selftest' });
+  assert.equal(limited.status, 429);
+  assert(Number(limited.headers['Retry-After']) > 0);
+  console.log('MCP checks passed: protocol, schemas, auth, rate limit, memory ranking, outcomes, news and draft validation.');
   console.log('Engine self-test passed.');
 } catch (err) {
   console.error(`Engine self-test FAILED: ${err.stack || err.message || err}`);
