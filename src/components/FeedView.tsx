@@ -39,6 +39,8 @@ interface FeedViewProps {
   onChangeTopic: (t: string) => void;
   sortBy: SortOption;
   onChangeSort: (s: SortOption) => void;
+  /** Posts at or above this predicted chance (0..1) count as "Likely viral". */
+  viralThreshold?: number;
   selectedRowIds: Set<number>;
   onToggleRowCheck: (id: number) => void;
   onClearChecked: () => void;
@@ -69,6 +71,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onChangeTopic,
   sortBy,
   onChangeSort,
+  viralThreshold = 0.5,
   selectedRowIds,
   onToggleRowCheck,
   onClearChecked,
@@ -100,6 +103,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
     };
   }, [openDropdownId]);
   const newCount = posts.filter((p) => p.status === 'New').length;
+  const likelyViralCount = posts.filter((p) => (p.viralChance ?? 0) >= viralThreshold && p.status !== 'Replied').length;
   const inProgressCount = posts.filter(
     (p) => p.status === 'Claimed' || p.status === 'Approved' || p.status === 'Verifying'
   ).length;
@@ -170,6 +174,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             value={sortBy}
             onChange={(e) => onChangeSort(e.target.value as SortOption)}
           >
+            <option value="Viral chance">Sort: Viral chance</option>
             <option value="Relevance">Sort: Relevance</option>
             <option value="Fastest growing">Sort: Fastest growing</option>
             <option value="Latest">Sort: Latest</option>
@@ -302,6 +307,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             {(
               [
                 ['All', posts.length],
+                ['Likely viral', likelyViralCount],
                 ['Unclaimed', newCount],
                 ['In progress', inProgressCount],
                 ['Pending approval', pendingCount],
@@ -336,6 +342,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <th>Author &amp; Post</th>
                   <th>Topics</th>
                   <th>Source</th>
+                  <th title="Engine's predicted chance this post goes viral">Viral chance</th>
                   <th>Posted</th>
                   <th>Engagement</th>
                   <th>Status</th>
@@ -414,6 +421,9 @@ export const FeedView: React.FC<FeedViewProps> = ({
                             HIGH PRIORITY
                           </span>
                         )}
+                      </td>
+                      <td>
+                        <ViralChance post={post} threshold={viralThreshold} />
                       </td>
                       <td>
                         <span style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>{post.timeAgo}</span>
@@ -642,5 +652,28 @@ export const FeedView: React.FC<FeedViewProps> = ({
         </div>
       )}
     </>
+  );
+};
+
+/** Predicted viral chance with the reasons as a tooltip, and the real outcome once known. */
+const ViralChance: React.FC<{ post: TweetPost; threshold: number }> = ({ post, threshold }) => {
+  if (post.viralChance === null || post.viralChance === undefined) {
+    return <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>;
+  }
+  const pct = Math.round(post.viralChance * 100);
+  const hot = post.viralChance >= threshold;
+  const why = (post.scoreReasons || []).map((r) => `${r.impact > 0 ? '▲' : '▼'} ${r.label}`).join(' · ');
+  return (
+    <div title={why || undefined}>
+      <span style={{ fontSize: 12.5, fontWeight: 750, color: hot ? 'var(--coral)' : 'var(--ink-secondary)', display: 'block' }}>
+        {hot ? '🔥 ' : ''}
+        {pct}%
+      </span>
+      {post.isViral !== null && post.isViral !== undefined ? (
+        <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{post.isViral ? 'Went viral' : 'Did not go viral'}</span>
+      ) : (
+        post.starred && <span style={{ fontSize: 10.5, color: 'var(--coral)' }}>★ Starred</span>
+      )}
+    </div>
   );
 };

@@ -143,7 +143,7 @@ export function loadEnvFile(rootDir = process.cwd()) {
   return vars;
 }
 
-function formatTimeAgo(ageMin) {
+export function formatTimeAgo(ageMin) {
   if (ageMin < 1) return 'Just now';
   if (ageMin < 60) return `${ageMin}m ago`;
   const hrs = Math.floor(ageMin / 60);
@@ -151,7 +151,7 @@ function formatTimeAgo(ageMin) {
   return `${Math.floor(hrs / 24)}d ago`;
 }
 
-function formatTimestampLabel(date) {
+export function formatTimestampLabel(date) {
   return date.toLocaleTimeString('en-US', {
     hour: 'numeric',
     minute: '2-digit',
@@ -183,7 +183,7 @@ function classifySubtopic(text, fallbackTopic = '') {
   return 'AI & data';
 }
 
-function classifyCategories(text, fallbackTopic) {
+export function classifyCategories(text, fallbackTopic) {
   const lower = text.toLowerCase();
   const matched = [];
   if (/(uncensored|open weight|local llm|ollama|llama|deepseek|qwen|venice)/.test(lower)) {
@@ -207,74 +207,57 @@ function classifyCategories(text, fallbackTopic) {
   return matched.slice(0, 2);
 }
 
-function buildSuggestions(categories, handle) {
-  const primary = categories[0] || 'Uncensored AI';
-  if (primary === 'Uncensored AI') {
-    return [
-      `Open-weight & uncensored AI is moving fast — local control with zero vendor lock-in is huge.`,
-      `Great point ${handle}. Running evals on uncensored / open-weight models vs hosted APIs has gotten surprisingly close.`,
-      `What hardware or inference stack are you seeing the best latency on right now?`,
-    ];
-  }
-  if (primary === 'Vibe coding') {
-    return [
-      `Love this take, ${handle} — shipping fast works best when deterministic checks catch regressions before merge.`,
-      `We see the same pattern in production: AI-assisted velocity + strict type/test guardrails is the real unlock.`,
-      `Curious what your review loop looks like once the prototype crosses into production traffic?`,
-    ];
-  }
-  if (primary === 'Multimodal AI') {
-    return [
-      `The latency drop on multimodal workflows is the biggest shift this quarter — real-time UX changes everything.`,
-      `Great breakdown ${handle}. Are you running inference edge-first or batching frames server-side?`,
-      `This is where multimodal stops being a demo and becomes core product infrastructure.`,
-    ];
-  }
-  if (primary === 'Web3') {
-    return [
-      `Onchain verification paired with offchain compute is finally hitting usable latency.`,
-      `Strong point ${handle} — transparent settlement + verifiable agent actions is a killer combo.`,
-      `How are you handling key management and rate limits for autonomous flows?`,
-    ];
-  }
-  return [
-    `Sharp observation ${handle} — evaluation and data quality still separate real products from wrappers.`,
-    `We noticed the exact same bottleneck in production pipelines: observability matters more than prompt tweaks.`,
-    `Curious how your team benchmarks reliability across model updates?`,
-  ];
-}
-
 function engagementRank(p) {
   return (p.likes || 0) + (p.reposts || 0) * 2 + (p.replies || 0) * 1.5;
 }
 
-async function runXSearch({
+// Only for local testing against a fake X server; never set in production.
+const X_API_BASE = (process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
+const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet';
+const TWEET_EXPANSIONS = 'author_id,attachments.media_keys';
+
+/** Put each post's media types (photo/video/animated_gif) on the post itself. */
+function attachMediaTypes(payload) {
+  const tweets = Array.isArray(payload?.data) ? payload.data : [];
+  const media = new Map((payload?.includes?.media || []).map((m) => [m.media_key, m.type]));
+  for (const t of tweets) {
+    t._mediaTypes = (t.attachments?.media_keys || []).map((k) => media.get(k)).filter(Boolean);
+  }
+  return tweets;
+}
+
+export async function runXSearch({
   bearerToken,
   searchQuery,
   maxResults,
   sortOrder = 'relevancy',
   hoursBack = 24,
   sinceId = '',
+  // The engine watcher passes its own window start and paging token.
+  startTime,
+  nextToken,
 }) {
   const clampedMax = Math.max(10, Math.min(100, Number(maxResults) || 50));
   const paramsObj = {
     query: searchQuery,
     sort_order: sortOrder,
     max_results: String(clampedMax),
-    'tweet.fields': 'public_metrics,created_at,author_id',
-    expansions: 'author_id',
+    // Extra fields cost nothing (X bills per post returned) and feed the learning engine.
+    'tweet.fields': TWEET_FIELDS,
+    expansions: TWEET_EXPANSIONS,
     'user.fields': 'name,username,public_metrics,verified',
+    'media.fields': 'type',
   };
   if (sinceId && /^\d+$/.test(String(sinceId))) {
     paramsObj.since_id = String(sinceId);
   } else {
-    paramsObj.start_time = new Date(
-      Date.now() - Math.max(1, hoursBack) * 60 * 60 * 1000
-    ).toISOString();
+    const start = startTime ? new Date(startTime).getTime() : Date.now() - Math.max(1, hoursBack) * 60 * 60 * 1000;
+    paramsObj.start_time = new Date(start).toISOString().replace(/\.\d{3}Z$/, 'Z');
   }
+  if (nextToken) paramsObj.next_token = String(nextToken);
   const params = new URLSearchParams(paramsObj);
 
-  const apiUrl = `https://api.x.com/2/tweets/search/recent?${params.toString()}`;
+  const apiUrl = `${X_API_BASE}/2/tweets/search/recent?${params.toString()}`;
   const response = await fetch(apiUrl, {
     headers: {
       Authorization: `Bearer ${bearerToken}`,
@@ -286,17 +269,61 @@ async function runXSearch({
     const detail = payload?.detail || payload?.title || `X API error (${response.status})`;
     const err = new Error(detail);
     err.status = response.status;
+    const reset = Number(response.headers.get('x-rate-limit-reset'));
+    if (Number.isFinite(reset) && reset > 0) err.retryAt = reset * 1000;
     throw err;
   }
 
   return {
-    tweets: Array.isArray(payload.data) ? payload.data : [],
+    tweets: attachMediaTypes(payload),
     users: Array.isArray(payload.includes?.users) ? payload.includes.users : [],
     newestId: payload.meta?.newest_id || null,
+    nextToken: payload.meta?.next_token || null,
   };
 }
 
-function mapTweets({ tweets, users, source, priority, topic, existingSet, now }) {
+/**
+ * Fresh numbers for posts we already know (up to 100 ids per call).
+ * Billed per post returned, so callers must check the read budget first.
+ */
+export async function lookupTweets({ ids, rootDir = process.cwd() }) {
+  const env = loadEnvFile(rootDir);
+  const bearerToken = cleanEnvToken(env.X_API_BEARER_TOKEN);
+  if (!bearerToken) {
+    const err = new Error('X_API_BEARER_TOKEN is not configured in .env');
+    err.status = 401;
+    throw err;
+  }
+  const clean = [...new Set((ids || []).map(String).filter((id) => /^\d+$/.test(id)))].slice(0, 100);
+  if (clean.length === 0) return { tweets: [], users: [] };
+  const params = new URLSearchParams({
+    ids: clean.join(','),
+    'tweet.fields': TWEET_FIELDS,
+    expansions: TWEET_EXPANSIONS,
+    'user.fields': 'name,username,public_metrics,verified',
+    'media.fields': 'type',
+  });
+  const response = await fetch(`${X_API_BASE}/2/tweets?${params.toString()}`, {
+    headers: { Authorization: `Bearer ${bearerToken}` },
+  });
+  const payload = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const err = new Error(payload?.detail || payload?.title || `X API error (${response.status})`);
+    err.status = response.status;
+    throw err;
+  }
+  return {
+    tweets: attachMediaTypes(payload),
+    users: Array.isArray(payload.includes?.users) ? payload.includes.users : [],
+  };
+}
+
+/**
+ * applyFilters: the app's feed only shows posts with 3K+ views (and 10+ likes for
+ * keyword search). The engine turns this off: it needs brand-new posts, before
+ * they have views, to catch them early.
+ */
+export function mapTweets({ tweets, users, source, priority, topic, existingSet, now, applyFilters = true }) {
   const usersById = new Map(users.map((u) => [u.id, u]));
 
   return tweets
@@ -313,7 +340,7 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
       if (existingSet.has(tweetUrl.toLowerCase())) {
         return null;
       }
-      if (source === 'Keyword Search' && EXCLUDED_TOPIC_REGEX.test(tweet.text || '')) {
+      if (applyFilters && source === 'Keyword Search' && EXCLUDED_TOPIC_REGEX.test(tweet.text || '')) {
         return null;
       }
       existingSet.add(tweetUrl.toLowerCase());
@@ -323,17 +350,21 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
       const reposts = metrics.retweet_count ?? 0;
       const replies = metrics.reply_count ?? 0;
       const views = metrics.impression_count ?? 0;
+      const quotes = metrics.quote_count ?? 0;
+      const bookmarks = metrics.bookmark_count ?? 0;
 
       const createdAt = tweet.created_at ? new Date(tweet.created_at) : new Date(now);
       const ageMin = Math.max(1, Math.round((now - createdAt.getTime()) / 60000));
-      if (ageMin > 24 * 60) {
-        return null;
-      }
-      if (views < MIN_POST_VIEWS) {
-        return null;
-      }
-      if (source === 'Keyword Search' && likes < 10) {
-        return null;
+      if (applyFilters) {
+        if (ageMin > 24 * 60) {
+          return null;
+        }
+        if (views < MIN_POST_VIEWS) {
+          return null;
+        }
+        if (source === 'Keyword Search' && likes < 10) {
+          return null;
+        }
       }
       const followers = user.public_metrics?.followers_count ?? 0;
       const momentum = Math.max(1, Math.round(views / ageMin));
@@ -386,12 +417,24 @@ function mapTweets({ tweets, users, source, priority, topic, existingSet, now })
           priority === 'High'
             ? `High-Priority Watchlist (${handle}) · ${likes.toLocaleString()} likes, ${views.toLocaleString()} views (${momentum.toLocaleString()} views/min).`
             : `Live AI / Viral Search · ${likes.toLocaleString()} likes, ${views.toLocaleString()} views (${momentum.toLocaleString()} views/min).`,
-        aiSuggestions: buildSuggestions(categories, handle),
+        // Written by Claude (backend/engine/ai/replies.mjs), not templates.
+        aiSuggestions: [],
         status: 'New',
         ownerId: null,
         eligibleForApi: true,
         replyAccount: '@company_official',
         lockUntil: 0,
+        // For the learning engine
+        authorFollowers: followers,
+        postedAt: createdAt.toISOString(),
+        quotes,
+        bookmarks,
+        fullText: tweet.note_tweet?.text || tweet.text || '',
+        mediaTypes: tweet._mediaTypes || [],
+        isLongPost: Boolean(tweet.note_tweet),
+        urls: (tweet.entities?.urls || []).map((u) => u.expanded_url || u.url || '').filter(Boolean),
+        hashtagCount: (tweet.entities?.hashtags || []).length,
+        cashtagCount: (tweet.entities?.cashtags || []).length,
       };
     })
     .filter(Boolean);
@@ -1465,7 +1508,7 @@ export async function getBudgetStatusAsync(rootDir = process.cwd()) {
   return summarizeByDateBudget(merged);
 }
 
-async function recordDailySpendAsync(reads, rootDir = process.cwd()) {
+export async function recordDailySpendAsync(reads, rootDir = process.cwd()) {
   const spendPath = getDailySpendPath(rootDir);
   const current = await getBudgetStatusAsync(rootDir);
   const byDate = readLocalDailySpend(rootDir);

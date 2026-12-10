@@ -23,6 +23,8 @@ export type NavPage =
   | 'Posted Links'
   | 'My Drafts'
   | 'Watchlist'
+  | 'News Signals'
+  | 'Engine Insights'
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';
@@ -35,8 +37,8 @@ export interface RegionalTrend {
   tweetCount: number | null;
 }
 
-export type StatusFilter = 'All' | 'Unclaimed' | 'In progress' | 'Pending approval' | 'Replied';
-export type SortOption = 'Relevance' | 'Fastest growing' | 'Latest';
+export type StatusFilter = 'All' | 'Likely viral' | 'Unclaimed' | 'In progress' | 'Pending approval' | 'Replied';
+export type SortOption = 'Viral chance' | 'Relevance' | 'Fastest growing' | 'Latest';
 export type ViewMode = 'table' | 'cards';
 
 export interface TeamMember {
@@ -115,6 +117,29 @@ export interface TweetPost {
   lane?: 'API' | 'X hand-off' | 'Manual';
   checkin1h?: string;
   checkin24h?: string;
+
+  // ---- From the engine (layered on by GET /api/engine/sync) ----
+  /** The engine tracks this post (it may be newer than the feed's 3K-views rule). */
+  engineTracked?: boolean;
+  postedAt?: string;
+  /** Predicted chance (0..1) this post goes viral, and why. */
+  viralChance?: number | null;
+  scoreReasons?: Array<{ label: string; impact: number }>;
+  scoredAt?: string | null;
+  firstAlertAt?: string | null;
+  /** Known ~24h after posting: did it really go viral? */
+  isViral?: boolean | null;
+  viralReason?: string | null;
+  hook?: string | null;
+  format?: string | null;
+  starred?: boolean;
+  watchlistName?: string | null;
+  /** Claude-written suggestions: style of each, when and by which model, and status. */
+  aiStyles?: string[];
+  aiGeneratedAt?: string | null;
+  aiModel?: string | null;
+  aiStatus?: 'working' | 'ready' | 'error' | null;
+  aiError?: string | null;
 }
 
 export interface AuditEvent {
@@ -156,4 +181,78 @@ export interface FetchLogEntry {
   addedCount: number;
   creditsUsedUsd: number;
   durationMs: number;
+}
+
+// ---------------------------------------------------------------- engine
+
+/** A named group of watched accounts. Pausing a list stops polling its (unstarred) accounts. */
+export interface EngineWatchlist {
+  id: number;
+  name: string;
+  description: string;
+  enabled: boolean;
+}
+
+/**
+ * An account the engine watches.
+ * Tier S = starred (every 2 min, never slowed), A = goes viral often (5 min), B = watchlist (15 min), C = discovered (hourly).
+ */
+export interface EngineAccount {
+  id: number;
+  handle: string;
+  name: string;
+  watchlistId: number | null;
+  watchlistName: string | null;
+  source: 'manual' | 'seed' | 'discovered';
+  starred: boolean;
+  enabled: boolean;
+  listEnabled: boolean;
+  tier: 'S' | 'A' | 'B' | 'C';
+  followers: number | null;
+  lastCheckedAt: string | null;
+  lastPostAt: string | null;
+  postsSeen: number;
+  viralHits: number;
+  medianLikes: number | null;
+  medianViews: number | null;
+  readsSpent: number;
+  postsToday: number;
+  notes: string;
+  checkEveryMin: number;
+  nextCheckAt: string | null;
+}
+
+export type BudgetCategory = 'starred' | 'watchlist' | 'recheck' | 'discovery' | 'ops';
+
+export interface EngineBudget {
+  day: string;
+  cap: number;
+  used: number;
+  remaining: number;
+  costPerReadUsd: number;
+  spentUsd: number;
+  capUsd: number;
+  app: { todaySpendUsd: number; dailyLimitUsd: number; remainingTodayUsd: number } | null;
+  categories: Record<BudgetCategory, { share: number; cap: number; used: number; remaining: number }>;
+}
+
+export interface EngineWorkerStatus {
+  alive: boolean;
+  lastHeartbeat: string | null;
+  pid: number | null;
+  host: string | null;
+  jobs: Array<{ name: string; everyMs: number; last: { ok: boolean; at: string; msg: string | null } | null }>;
+}
+
+/** Engine settings (budget, learning, Claude suggestions). */
+export interface EngineSettings {
+  costPerReadUsd: number;
+  dailyReadCap: number;
+  budgetShares: Record<BudgetCategory, number>;
+  viralThreshold: number;
+  aiAutoDraft: boolean;
+  aiDailyLimit: number;
+  aiProvider: 'cli' | 'api';
+  aiCliModel: string;
+  brandVoice: string;
 }

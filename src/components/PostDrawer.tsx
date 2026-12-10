@@ -6,10 +6,12 @@ import {
   Clock,
   ExternalLink,
   Lock,
+  RefreshCw,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
+import { AiStatus } from '../utils/engineClient';
 import {
   AdminSettings,
   ConnectedAccount,
@@ -69,6 +71,10 @@ interface PostDrawerProps {
   onSubmitForApproval: (id: number) => void;
   onApproveAndPost: (id: number, finalText: string, selectedAccount?: string) => void;
   onRejectDraft: (id: number, reason: string) => void;
+  /** Claude reply suggestions (engine) */
+  ai?: AiStatus | null;
+  generatingSuggestions?: boolean;
+  onGenerateSuggestions?: (id: number) => void;
 }
 
 export const PostDrawer: React.FC<PostDrawerProps> = ({
@@ -89,6 +95,9 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   onSubmitForApproval,
   onApproveAndPost,
   onRejectDraft,
+  ai = null,
+  generatingSuggestions = false,
+  onGenerateSuggestions,
 }) => {
   const [rejectReason, setRejectReason] = useState('');
   const [showRejectBox, setShowRejectBox] = useState(false);
@@ -221,17 +230,63 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               padding: 12,
             }}
           >
-            <div style={{ fontSize: 12, fontWeight: 700, color: '#b9380f', marginBottom: 4 }}>
-              <Sparkles size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-              AI Relevance &amp; 3 Brand-Voice Suggestions
+            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
+              <div style={{ fontSize: 12, fontWeight: 700, color: '#b9380f', flex: 1 }}>
+                <Sparkles size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
+                Reply suggestions from Claude (brand voice)
+              </div>
+              {onGenerateSuggestions && ai && (ai.configured || ai.queued) && (
+                <button
+                  type="button"
+                  className="btn"
+                  style={{ padding: '3px 9px', fontSize: 11.5 }}
+                  onClick={() => onGenerateSuggestions(post.id)}
+                  disabled={generatingSuggestions || post.aiStatus === 'working'}
+                  title={`Write 3 new replies (${ai.usage.generations}/${ai.usage.limit} runs used today)`}
+                >
+                  <RefreshCw size={11} className={generatingSuggestions || post.aiStatus === 'working' ? 'spin-icon' : ''} />
+                  {generatingSuggestions || post.aiStatus === 'working'
+                    ? 'Writing…'
+                    : post.aiSuggestions.length
+                      ? 'New suggestions'
+                      : 'Write suggestions'}
+                </button>
+              )}
             </div>
             <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 8 }}>
               {post.why}
             </div>
+            {post.viralChance !== null && post.viralChance !== undefined && (
+              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 8 }}>
+                <strong>Viral chance {Math.round(post.viralChance * 100)}%:</strong>{' '}
+                {(post.scoreReasons || [])
+                  .filter((r) => r.impact > 0)
+                  .map((r) => r.label)
+                  .join(' · ') || 'no strong signals yet'}
+                {post.isViral !== null && post.isViral !== undefined && (
+                  <> · <strong>{post.isViral ? 'Went viral' : 'Did not go viral'}</strong></>
+                )}
+              </div>
+            )}
             <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+              {post.aiSuggestions.length === 0 && (
+                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
+                  {generatingSuggestions || post.aiStatus === 'working'
+                    ? ai?.queued
+                      ? 'The engine worker is writing three replies with Claude…'
+                      : 'Claude is writing three replies for this post…'
+                    : post.aiStatus === 'error'
+                      ? `Could not write suggestions: ${post.aiError || 'unknown error'}`
+                      : !ai
+                        ? 'Connecting to the engine…'
+                        : !ai.configured && !ai.queued
+                          ? 'Claude is not set up on the server: add ANTHROPIC_API_KEY to .env, or run the engine worker on a machine with the Claude CLI.'
+                          : 'No suggestions yet.'}
+                </div>
+              )}
               {post.aiSuggestions.map((s, idx) => (
                 <button
-                  key={idx}
+                  key={`${post.aiGeneratedAt || ''}-${idx}`}
                   type="button"
                   className="ai-chip"
                   onClick={() =>
@@ -240,9 +295,15 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                       : onChangeDraftText(s)
                   }
                 >
-                  + Use suggestion {idx + 1}: &ldquo;{s}&rdquo;
+                  + Use {post.aiStyles?.[idx] ? post.aiStyles[idx].toLowerCase() : `suggestion ${idx + 1}`}: &ldquo;{s}&rdquo;
+                  <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--muted)' }}>{s.length}/280</span>
                 </button>
               ))}
+              {post.aiGeneratedAt && (
+                <span style={{ fontSize: 11, color: 'var(--muted)' }}>
+                  Written by {post.aiModel || 'Claude'} · {new Date(post.aiGeneratedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · always read before posting
+                </span>
+              )}
             </div>
           </div>
 

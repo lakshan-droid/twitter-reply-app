@@ -7,3 +7,9 @@ dist/
 backend/auth-db.json
 backend/x-accounts.json
 backend/daily-spend.json
+!.env.example
+# engine database (local SQLite mode; contains team data)
+backend/data/
+*.tsbuildinfo
+__pycache__/
+out/

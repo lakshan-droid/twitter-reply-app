@@ -12,7 +12,8 @@ function xApiDevMiddleware(): Plugin {
           !req.url?.startsWith('/api/auth/') &&
           !req.url?.startsWith('/api/members') &&
           !req.url?.startsWith('/api/workspace/') &&
-          !req.url?.startsWith('/api/migrate/')
+          !req.url?.startsWith('/api/migrate/') &&
+          !req.url?.startsWith('/api/engine/')
         ) {
           return next();
         }
@@ -27,4 +28,8 @@ function xApiDevMiddleware(): Plugin {
 
 export default defineConfig({
   plugins: [react(), xApiDevMiddleware()],
+  server: {
+    // The engine database and local data files change constantly; never reload the app for them.
+    watch: { ignored: ['**/backend/data/**', '**/backend/*.json'] },
+  },
 });

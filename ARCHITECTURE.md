@@ -1,5 +1,8 @@
 # Signal — Backend Architecture & Office Setup Guide
 
+> The engine (viral prediction, watchlists & stars, news signals, daily learning, Claude reply
+> suggestions) is described in [docs/ENGINE.md](docs/ENGINE.md).
+
 ## 1. Recommended Stack
 - **Frontend**: React + TypeScript + Vite (already built in `src/`).
 - **Backend API**: FastAPI (Python) or Node/Express + TypeScript.
