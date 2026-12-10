@@ -51,6 +51,7 @@ interface FeedViewProps {
   onOpenAddModal: () => void;
   onFetchLivePosts: () => void;
   isFetchingLive: boolean;
+  isAdmin?: boolean;
   searchTagQuery: string;
   onChangeSearchTagQuery: (q: string) => void;
   onNotify?: (msg: string) => void;
@@ -81,7 +82,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onOpenPost,
   onOpenAddModal,
   onFetchLivePosts,
-  isFetchingLive: _isFetchingLive,
+  isFetchingLive,
+  isAdmin = false,
   searchTagQuery,
   onChangeSearchTagQuery,
   onNotify,
@@ -238,6 +240,17 @@ export const FeedView: React.FC<FeedViewProps> = ({
           >
             <Download size={14} /> CSV
           </button>
+          {isAdmin && (
+            <button
+              type="button"
+              className="btn"
+              onClick={onFetchLivePosts}
+              disabled={isFetchingLive}
+              title="Admin-only: fetch live X posts now"
+            >
+              {isFetchingLive ? 'Fetching X...' : 'Fetch X Posts'}
+            </button>
+          )}
           <button type="button" className="btn dark" onClick={onOpenAddModal}>
             <Plus size={14} /> Add Post Link
           </button>

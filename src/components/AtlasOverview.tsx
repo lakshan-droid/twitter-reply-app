@@ -55,13 +55,13 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   onOpenPost,
   onOpenCommandPalette,
   onOpenAddModal,
-  onFetchLivePosts: _onFetchLivePosts,
-  isFetchingLive: _isFetchingLive,
-  autoRefreshEnabled,
-  onToggleAutoRefresh,
-  fetchIntervalSec = 1800,
-  nextFetchAtMs = 0,
-  nowMs = Date.now(),
+  onFetchLivePosts,
+  isFetchingLive,
+  autoRefreshEnabled: _autoRefreshEnabled,
+  onToggleAutoRefresh: _onToggleAutoRefresh,
+  fetchIntervalSec: _fetchIntervalSec = 1800,
+  nextFetchAtMs: _nextFetchAtMs = 0,
+  nowMs: _nowMs = Date.now(),
   lastSyncedLabel: _lastSyncedLabel,
   onClaim,
   onRelease,
@@ -222,29 +222,13 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
               {actor.role === 'Admin' && (
                 <button
                   type="button"
-                  className={`btn ${autoRefreshEnabled ? 'dark' : ''}`}
-                  style={{ borderRadius: 999, padding: '6px 10px', fontSize: 11.5, whiteSpace: 'nowrap' }}
-                  onClick={onToggleAutoRefresh}
-                  title={`Admin: click to ${autoRefreshEnabled ? 'pause' : 'start'} 30m auto-fetch`}
+                  className="btn"
+                  style={{ borderRadius: 999, padding: '6px 11px', fontSize: 11.5, whiteSpace: 'nowrap' }}
+                  onClick={onFetchLivePosts}
+                  disabled={isFetchingLive}
+                  title="Admin-only: fetch live X posts now"
                 >
-                  <span
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      background: autoRefreshEnabled ? '#22c55e' : '#9ca3af',
-                      display: 'inline-block',
-                    }}
-                  />
-                  {autoRefreshEnabled
-                    ? (() => {
-                        const secLeft = nextFetchAtMs > 0 ? Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000)) : fetchIntervalSec;
-                        const mins = Math.floor(secLeft / 60);
-                        const secs = secLeft % 60;
-                        const label = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-                        return `${fetchIntervalSec >= 60 ? `${Math.round(fetchIntervalSec / 60)}m` : `${fetchIntervalSec}s`} · ${label}`;
-                      })()
-                    : 'Start Auto Fetch'}
+                  {isFetchingLive ? 'Fetching X...' : 'Fetch X Posts'}
                 </button>
               )}
             </div>

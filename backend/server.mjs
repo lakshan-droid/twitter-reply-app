@@ -252,6 +252,7 @@ export async function handleXApiRequest(req, res) {
         includeWatchlist,
         watchlistSinceId,
         keywordSinceId,
+        force: true,
       });
       // Let the engine score and learn from what the app fetched (no extra X reads).
       try {

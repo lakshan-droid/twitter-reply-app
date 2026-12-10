@@ -1079,35 +1079,7 @@ export function App() {
     }
   };
 
-  // Automatic UTC-aligned 30m live tweet refresh (Admin-only, started via button)
-  useEffect(() => {
-    if (!isAuthenticated || !autoRefreshEnabled || actor.role !== 'Admin') return;
-    const slotMs = fetchIntervalSec * 1000;
-    let timerId: ReturnType<typeof setTimeout> | null = null;
-    let cancelled = false;
-
-    const scheduleNext = () => {
-      if (cancelled) return;
-      const now = Date.now();
-      const targetAt =
-        fetchIntervalSec === 1800
-          ? Math.ceil(now / slotMs) * slotMs
-          : now + slotMs;
-      setNextFetchAtMs(targetAt);
-      const jitterMs = 1000 + Math.floor(Math.random() * 2500);
-      const delayMs = Math.max(1000, targetAt - now + jitterMs);
-      timerId = setTimeout(async () => {
-        await handleFetchLivePosts(selectedTopic, undefined, true, 'Auto');
-        scheduleNext();
-      }, delayMs);
-    };
-
-    scheduleNext();
-    return () => {
-      cancelled = true;
-      if (timerId) clearTimeout(timerId);
-    };
-  }, [isAuthenticated, autoRefreshEnabled, fetchIntervalSec, selectedTopic, searchTagQuery, watchlistSinceId, keywordSinceId]);
+  // Auto 30m fetch removed: fetching runs only when Admin clicks Fetch X Posts.
 
   const handleLoadRegionalTrends = async (
     regionToLoad: RegionCode = regionalRegion,
@@ -1315,59 +1287,26 @@ export function App() {
               );
             })()}
 
-            {(() => {
-              const secLeft = Math.max(0, Math.ceil((nextFetchAtMs - nowMs) / 1000));
-              const mins = Math.floor(secLeft / 60);
-              const secs = secLeft % 60;
-              const countdown = mins > 0 ? `${mins}m ${secs}s` : `${secs}s`;
-              const nextTimeStr = new Date(nextFetchAtMs).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              });
-              return (
-                <button
-                  type="button"
-                  className="btn"
-                  onClick={() => {
-                    if (actor.role === 'Admin') setActivePage('API Cost');
-                  }}
-                  title={
-                    autoRefreshEnabled
-                      ? `Auto-sync every 30m · Next fetch at ${nextTimeStr}`
-                      : 'Auto-sync paused'
-                  }
-                  style={{
-                    borderRadius: 999,
-                    padding: '6px 12px',
-                    fontSize: 11.5,
-                    fontWeight: 600,
-                    display: 'inline-flex',
-                    alignItems: 'center',
-                    gap: 6,
-                    cursor: actor.role === 'Admin' ? 'pointer' : 'default',
-                  }}
-                >
-                  <span
-                    style={{
-                      width: 7,
-                      height: 7,
-                      borderRadius: '50%',
-                      background: isFetchingLive
-                        ? '#f59e0b'
-                        : autoRefreshEnabled
-                        ? '#22c55e'
-                        : '#9ca3af',
-                      display: 'inline-block',
-                    }}
-                  />
-                  {isFetchingLive
-                    ? 'Syncing...'
-                    : autoRefreshEnabled
-                    ? `Next: ${countdown} (${nextTimeStr})`
-                    : 'Auto Off'}
-                </button>
-              );
-            })()}
+            {actor.role === 'Admin' && (
+              <button
+                type="button"
+                className="btn dark"
+                disabled={isFetchingLive}
+                onClick={() => void handleFetchLivePosts(selectedTopic, undefined, false, 'Manual')}
+                title="Admin-only: fetch live X posts now"
+                style={{
+                  borderRadius: 999,
+                  padding: '6px 12px',
+                  fontSize: 11.5,
+                  fontWeight: 650,
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  gap: 6,
+                }}
+              >
+                {isFetchingLive ? 'Fetching X...' : 'Fetch X Posts'}
+              </button>
+            )}
 
             <button
               type="button"
@@ -1454,6 +1393,7 @@ export function App() {
         {(activePage === 'Feed' || activePage === 'My Drafts') && (
           <FeedView
             posts={posts}
+            isAdmin={actor.role === 'Admin'}
             filteredPosts={filteredPosts}
             teamMembers={teamMembers}
             showStats={showStats}

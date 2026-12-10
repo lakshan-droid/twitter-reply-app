@@ -1668,6 +1668,7 @@ export async function fetchViralPosts({
   includeWatchlist = true,
   watchlistSinceId = '',
   keywordSinceId = '',
+  force = false,
   rootDir = process.cwd(),
 } = {}) {
   const env = loadEnvFile(rootDir);
@@ -1697,8 +1698,8 @@ export async function fetchViralPosts({
   const currentUtcSlot = Math.floor(now / UTC_SLOT_MS);
   const nextUtcFetchAtMs = (currentUtcSlot + 1) * UTC_SLOT_MS;
 
-  // Enforce one shared fetch per 30-minute UTC window across all browsers/users
-  if (!query) {
+  // Enforce one shared fetch per 30-minute UTC window across all browsers/users (unless Admin manually triggers)
+  if (!query && !force) {
     let alreadyFetchedSlot = lastUtcSlotInMemory >= currentUtcSlot;
     let existingCursors = {};
     try {
