@@ -40,7 +40,7 @@ const JOBS = [
   },
   // ---- watcher: the main X reader ----
   { name: 'watch-accounts', everyMs: 30_000, run: () => pollDueAccounts() },
-  // Hey Open themes at 9, 12, 15, 18 and 21 IST on the 4-Day read plan (engine/digest.mjs).
+  // Hey Open themes at 9, 13, 17 and 21 IST on the 4-Day read plan (engine/digest.mjs).
   { name: 'scheduled-fetch', everyMs: 60_000, run: () => runScheduledFetch() },
   // ---- outside news (free) ----
   {
@@ -105,6 +105,11 @@ async function holdLease(db) {
 }
 
 async function main() {
+  if (getDbTarget().kind !== 'pg' && process.env.ALLOW_LOCAL_WORKER !== '1') {
+    log('refusing to start: no SUPABASE_DB_URL, so this would buy X reads into a local SQLite file the live app never sees. ' +
+      'Add SUPABASE_DB_URL (Supabase → Connect → Session pooler) to .env. For local development against SQLite set ALLOW_LOCAL_WORKER=1.');
+    process.exit(1);
+  }
   const db = await getDb();
   await ensureSeedData();
   const target = getDbTarget();

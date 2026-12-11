@@ -1,12 +1,13 @@
 // Scheduled Hey Open fetch, run by the worker on the 4-Day read plan.
 //
-// Every 3 hours from 9 AM to 9 PM IST (5 runs a day) it searches all Hey Open
-// themes for posts since the previous run (3 hours back on the first run) and
-// stores them in the engine, which scores them and shows them in the feed.
+// Every 4 hours from 9 AM to 9 PM IST (4 runs a day) it searches all Hey Open
+// themes for posts since the previous run (4 hours back on the first run) and
+// stores them in the engine, which scores them and shows them in the feed. Each
+// run is also written to the app's X API Fetch Log (echo_fetch_logs).
 //
 // Budget, per day (UTC, $0.005 a read):
 //   7,500 reads ($37.50)  read plan's shared daily cap (READ_PLAN in xApi.mjs)
-//   5,000 reads           scheduled fetch: 5 runs x 1,000 reads
+//   5,000 reads           scheduled fetch: 4 runs x 1,250 reads
 //   2,000 reads           engine watcher (dailyReadCap default)
 //     500 reads           headroom for manual fetches in the app
 // The plan runs 4 days from X_PLAN_START (YYYY-MM-DD, IST), or from the day of
@@ -14,10 +15,11 @@
 import { getDb, getState, nowIso, setState } from './db.mjs';
 import { upsertFetchedPosts } from './posts.mjs';
 import { fetchViralPosts, HEYOPEN_ALL_TOPIC, loadEnvFile, READ_PLAN } from '../xApi.mjs';
+import { isSupabaseReady, sbRequest } from '../supabase.mjs';
 
 /** Run times, hours in IST. */
-export const RUN_HOURS_IST = [9, 12, 15, 18, 21];
-export const READS_PER_RUN = 1000;
+export const RUN_HOURS_IST = [9, 13, 17, 21];
+export const READS_PER_RUN = 1250;
 /** A run missed while the worker was down is still made if it is this late at most. */
 const CATCH_UP_MS = 90 * 60_000;
 const IST_OFFSET_MS = 330 * 60_000;
@@ -77,6 +79,7 @@ export async function runScheduledFetch(rootDir = process.cwd(), now = Date.now(
   if (!claimed) return undefined;
 
   const perRun = Math.max(10, Number(env.X_DIGEST_READS_PER_RUN) || READS_PER_RUN);
+  const startedAt = Date.now();
   const result = await fetchViralPosts({
     topic: HEYOPEN_ALL_TOPIC,
     includeWatchlist: false, // the watcher already reads watched accounts
@@ -102,7 +105,38 @@ export async function runScheduledFetch(rootDir = process.cwd(), now = Date.now(
     todaySpendUsd: m.dailyBudget?.todaySpendUsd ?? null,
   };
   await setState(db, 'digest:last', summary);
+  await logToFetchLog(summary, m, stored.inserted || 0, Date.now() - startedAt, rootDir);
   return `${READ_PLAN.name} day ${day}/${READ_PLAN.days}, ${slot.key}: ${summary.reads} read(s) ($${summary.costUsd}), ` +
     `${summary.kept} post(s) kept, ${summary.newPosts} new; today $${summary.todaySpendUsd ?? '?'} of $${READ_PLAN.dailyUsd}` +
     (summary.queryErrors.length ? `; ${summary.queryErrors.length} query error(s)` : '');
+}
+
+/**
+ * Adds the run to the app's X API Fetch Log, so scheduled and in-app fetches are listed together.
+ * The id carries the run time (`fl-<epoch ms>-…`), which the log table shows as the date.
+ * Best effort: a logging failure never fails the run.
+ */
+async function logToFetchLog(summary, meta, added, durationMs, rootDir) {
+  try {
+    if (!(await isSupabaseReady(rootDir))) return;
+    const at = Date.now();
+    await sbRequest('echo_fetch_logs?on_conflict=id', {
+      method: 'POST',
+      prefer: 'resolution=merge-duplicates',
+      body: [{
+        id: `fl-${at}-sch`,
+        time: new Date(at).toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata', hour: '2-digit', minute: '2-digit' }),
+        trigger: 'Scheduled',
+        topic: `${HEYOPEN_ALL_TOPIC} (${summary.slot})`,
+        mode: meta.mode || 'since_id',
+        fetched_count: summary.reads,
+        added_count: added,
+        credits_used_usd: summary.costUsd,
+        duration_ms: durationMs,
+      }],
+      rootDir,
+    });
+  } catch (err) {
+    console.warn(`[digest] could not write fetch log: ${err?.message || err}`);
+  }
 }
