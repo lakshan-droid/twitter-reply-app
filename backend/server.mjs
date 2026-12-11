@@ -1,3 +1,4 @@
+import crypto from 'node:crypto';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
 import { handleEngineRequest, workerStatus } from './engine/routes.mjs';
@@ -22,6 +23,7 @@ import {
   fetchXApiUsage,
   getXApiConfigStatus,
   handleXOAuth2Callback,
+  loadEnvFile,
   postTweetReply,
   recordPostedReplyPolicyLog,
   removeXAccount,
@@ -94,6 +96,26 @@ export async function handleXApiRequest(req, res) {
   if (url.pathname === '/api/mcp') {
     const { handleMcpRequest } = await import('./engine/mcp/server.mjs');
     await handleMcpRequest(req, res);
+    return true;
+  }
+
+  // ---- cloud scheduler: runs the scheduled Hey Open fetch without any local worker ----
+  // Called by Vercel Cron (or any scheduler) at 9, 13, 17 and 21 IST with
+  // `Authorization: Bearer <CRON_SECRET>`. Safe to call more often: a slot runs once.
+  if (url.pathname === '/api/cron/scheduled-fetch') {
+    const secret = loadEnvFile(process.cwd()).CRON_SECRET || process.env.CRON_SECRET || '';
+    const given = String(req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+    if (!secret || given.length !== secret.length || !crypto.timingSafeEqual(Buffer.from(given), Buffer.from(secret))) {
+      sendJson(res, 401, { error: 'Unauthorized.' });
+      return true;
+    }
+    try {
+      const { runScheduledFetch } = await import('./engine/digest.mjs');
+      const result = await runScheduledFetch(process.cwd());
+      sendJson(res, 200, { ran: Boolean(result), result: result || 'No run due at this time.' });
+    } catch (err) {
+      sendJson(res, err?.status || 500, { error: err?.message || String(err) });
+    }
     return true;
   }
 

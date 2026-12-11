@@ -14,6 +14,19 @@ import {
   UserRole,
 } from '../types';
 
+/** Fetch-log ids are `fl-<epoch ms>-<rand>`, so the full date can be recovered even for old rows that only stored HH:MM. */
+function formatFetchLogWhen(log: FetchLogEntry): string {
+  const ms = Number(log.id.split('-')[1]);
+  if (!Number.isFinite(ms) || ms <= 0) return log.time;
+  return new Date(ms).toLocaleString([], {
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
 interface AdminCostAuditViewProps {
   page: Extract<NavPage, 'Accounts & Team' | 'API Cost' | 'Admin & Audit'>;
   posts: TweetPost[];
@@ -648,7 +661,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
               <table className="data-table">
                 <thead>
                   <tr>
-                    <th>Time</th>
+                    <th>Date &amp; Time</th>
                     <th>Trigger</th>
                     <th>Topic / Query</th>
                     <th>Mode</th>
@@ -661,7 +674,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
                 <tbody>
                   {fetchLogs.map((log) => (
                     <tr key={log.id}>
-                      <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{log.time}</td>
+                      <td style={{ whiteSpace: 'nowrap', fontSize: 12 }}>{formatFetchLogWhen(log)}</td>
                       <td>
                         <span className="cat-pill">{log.trigger}</span>
                       </td>

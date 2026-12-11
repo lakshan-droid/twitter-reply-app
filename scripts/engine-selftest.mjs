@@ -38,11 +38,14 @@ async function testScheduledFetch(xApi, requests) {
   // 09:00 IST = 03:30 UTC; 21:00 IST = 15:30 UTC.
   assert.equal(digest.currentSlot(Date.parse('2026-12-10T03:29:00Z')), null);
   assert.equal(digest.currentSlot(Date.parse('2026-12-10T03:30:00Z')).key, '2026-12-10T09IST');
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T07:29:00Z')).key, '2026-12-10T09IST', '12:59 IST is still the 9 AM slot');
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T07:30:00Z')).key, '2026-12-10T13IST');
+  assert.equal(digest.currentSlot(Date.parse('2026-12-10T11:30:00Z')).key, '2026-12-10T17IST');
   assert.equal(digest.currentSlot(Date.parse('2026-12-10T18:00:00Z')).key, '2026-12-10T21IST');
   assert.equal(digest.currentSlot(Date.parse('2026-12-10T19:00:00Z')), null, 'After midnight IST, before 9 AM');
   assert.deepEqual(['2026-12-09', '2026-12-10', '2026-12-13', '2026-12-14'].map((d) => digest.planDay('2026-12-10', d)), [0, 1, 4, 0]);
 
-  // Ten pages of 100 posts are on offer; one run buys at most its 1,000-read share.
+  // Pages of 100 posts keep coming; one run buys at most its 1,250-read share.
   requests.length = 0;
   let n = 0;
   globalThis.fetch = async (url) => {

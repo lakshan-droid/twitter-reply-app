@@ -181,7 +181,7 @@ export interface AdminSettings {
 export interface FetchLogEntry {
   id: string;
   time: string;
-  trigger: 'Auto' | 'Manual' | 'Initial' | 'Regional';
+  trigger: 'Auto' | 'Manual' | 'Initial' | 'Regional' | 'Scheduled';
   topic: string;
   mode: 'since_id' | '24h_window' | 'trends';
   fetchedCount: number;

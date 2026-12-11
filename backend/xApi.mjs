@@ -120,8 +120,8 @@ export const TOPIC_QUERIES = {
   ...Object.fromEntries(HEYOPEN_THEMES.map((t) => [t.name, `${t.query}${KEYWORD_SUFFIX}`])),
 };
 
-/** A Hey Open digest looks at the last 3 hours (or since the last fetch). */
-const HEYOPEN_HOURS_BACK = 3;
+/** A Hey Open digest looks at the last 4 hours (or since the last fetch), matching the 4-hour schedule. */
+const HEYOPEN_HOURS_BACK = 4;
 const MAX_KEYWORD_PAGES = 5;
 const isHeyOpenTopic = (topic) => topic === HEYOPEN_ALL_TOPIC || HEYOPEN_TOPICS.includes(topic);
 const keywordCursorsInMemory = new Map();
@@ -1844,7 +1844,7 @@ export async function fetchViralPosts({
   watchlistSinceId = '',
   keywordSinceId = '',
   force = false,
-  // How far back keyword search looks when there is no cursor yet. Hey Open topics default to 3 hours.
+  // How far back keyword search looks when there is no cursor yet. Hey Open topics default to 4 hours.
   hoursBack,
   // Most posts this fetch may buy (default X_FETCH_MAX_READS, else 300).
   maxReads,
