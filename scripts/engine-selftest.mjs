@@ -356,7 +356,7 @@ try {
   // The empty temporary root avoids .env entirely; no production connection is possible.
   const db = await database.getDb(root);
   assert.equal(db.dialect, 'sqlite');
-  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5]);
+  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5, 6]);
   let seed = 1729;
   const random = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const accounts = [];

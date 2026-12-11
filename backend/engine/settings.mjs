@@ -20,6 +20,16 @@ export const DEFAULT_SETTINGS = {
   // ---- Claude reply suggestions ----
   aiAutoDraft: true,
   aiDailyLimit: 150,
+  // ---- Always-on agent (docs/AGENT.md) ----
+  agentEnabled: true,
+  // Cheap triage calls (judge model) per UTC day.
+  agentTriageDailyLimit: 400,
+  // Deep passes (reply model with engine tools) per UTC day.
+  agentDeepDailyLimit: 60,
+  // Agent spend cap per UTC day in USD (estimated from tokens); the agent stops for the day when reached.
+  agentDailyBudgetUsd: 5,
+  // Alert the team (Slack/Telegram) for decisions at or above this priority (0 skip .. 3 urgent).
+  agentAlertMinPriority: 2,
   // Brand voice used when no app setting is available.
   brandVoice:
     'Hey Open (@heyopenai): direct, practical builder voice. Plain words, one clear point, no hype, no superlatives, no em dashes.',
@@ -64,8 +74,25 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
     if (!(key in DEFAULT_SETTINGS)) continue;
     switch (key) {
       case 'aiAutoDraft':
+      case 'agentEnabled':
         clean[key] = Boolean(raw);
         break;
+      case 'agentTriageDailyLimit':
+      case 'agentDeepDailyLimit': {
+        const v = clampInt(raw, 0, 10_000);
+        if (v !== null) clean[key] = v;
+        break;
+      }
+      case 'agentAlertMinPriority': {
+        const v = clampInt(raw, 1, 3);
+        if (v !== null) clean[key] = v;
+        break;
+      }
+      case 'agentDailyBudgetUsd': {
+        const v = Number(raw);
+        if (Number.isFinite(v) && v >= 0 && v <= 1000) clean[key] = Number(v.toFixed(2));
+        break;
+      }
       case 'dailyReadCap': {
         const v = clampInt(raw, 0, 1_000_000);
         if (v !== null) clean[key] = v;
