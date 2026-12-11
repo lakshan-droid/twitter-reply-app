@@ -39,7 +39,9 @@ export interface RegionalTrend {
 }
 
 export type StatusFilter = 'All' | 'Likely viral' | 'Unclaimed' | 'In progress' | 'Pending approval' | 'Replied';
-export type SortOption = 'Viral chance' | 'Relevance' | 'Fastest growing' | 'Latest';
+export type SortOption = 'Best right now' | 'Viral chance' | 'Relevance' | 'Fastest growing' | 'Latest';
+/** Hide unclaimed posts published longer ago than this. */
+export type PostedWithin = '6h' | '24h' | '48h' | '7d' | 'all';
 export type ViewMode = 'table' | 'cards';
 
 export interface TeamMember {

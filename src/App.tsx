@@ -17,6 +17,7 @@ import {
   NavPage,
   RegionCode,
   RegionalTrend,
+  PostedWithin,
   SortOption,
   StatusFilter,
   TeamMember,
@@ -26,6 +27,7 @@ import {
   WatchlistAccount,
 } from './types';
 import { formatNowTime } from './utils/replyHelpers';
+import { bestNowScore, liveAgeMin, liveMomentum } from './utils/postTime';
 import { getSession, logoutSession } from './utils/authClient';
 import {
   fetchWorkspaceState,
@@ -198,7 +200,14 @@ export function App() {
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
   const [selectedTopic, setSelectedTopic] = useState<string>('All');
-  const [sortBy, setSortBy] = useState<SortOption>('Viral chance');
+  const [sortBy, setSortBy] = useState<SortOption>(() => {
+    const saved = localStorage.getItem('xreply-sort-v2') as SortOption | null;
+    const known: SortOption[] = ['Best right now', 'Latest', 'Viral chance', 'Fastest growing', 'Relevance'];
+    return saved && known.includes(saved) ? saved : 'Best right now';
+  });
+  const [postedWithin, setPostedWithin] = useState<PostedWithin>(
+    () => (localStorage.getItem('xreply-posted-within') as PostedWithin | null) || '24h'
+  );
 
   const [selectedRowIds, setSelectedRowIds] = useState<Set<number>>(new Set());
   const [savedIds, setSavedIds] = useState<Set<number>>(new Set());
@@ -658,9 +667,13 @@ export function App() {
   };
 
   const filteredPosts = useMemo(() => {
+    const now = Date.now();
+    const windowMin = { '6h': 360, '24h': 1440, '48h': 2880, '7d': 10080, all: Infinity }[postedWithin];
     return posts
       .filter((p) => {
         if (activePage === 'My Drafts' && p.ownerId !== actorId) return false;
+        // Old unclaimed posts drop out; anything someone is working on always shows.
+        if (p.status === 'New' && liveAgeMin(p, now) > windowMin) return false;
         if (statusFilter === 'Likely viral' && ((p.viralChance ?? 0) < viralThreshold || p.status === 'Replied'))
           return false;
         if (statusFilter === 'Unclaimed' && p.status !== 'New') return false;
@@ -690,9 +703,15 @@ export function App() {
         return true;
       })
       .sort((a, b) => {
+        const ageA = liveAgeMin(a, now);
+        const ageB = liveAgeMin(b, now);
+        if (sortBy === 'Best right now') {
+          const d = bestNowScore(b, now) - bestNowScore(a, now);
+          return d !== 0 ? d : ageA - ageB;
+        }
         if (sortBy === 'Viral chance') {
           const d = (b.viralChance ?? -1) - (a.viralChance ?? -1);
-          return d !== 0 ? d : a.ageMin - b.ageMin;
+          return d !== 0 ? d : ageA - ageB;
         }
         if (sortBy === 'Relevance') {
           const aPri = a.priority === 'High' || a.source === 'Watchlist' ? 1 : 0;
@@ -702,10 +721,12 @@ export function App() {
           const bEng = b.likes + b.reposts * 2 + b.replies * 1.5;
           return bEng - aEng;
         }
-        if (sortBy === 'Fastest growing') return b.momentum - a.momentum;
-        return a.ageMin - b.ageMin;
+        if (sortBy === 'Fastest growing') return liveMomentum(b, now) - liveMomentum(a, now);
+        return ageA - ageB;
       });
-  }, [posts, activePage, actorId, statusFilter, selectedTopic, sortBy, viralThreshold]);
+    // nowMs ticks every second; re-sort once a minute so ages and decay stay current.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [posts, activePage, actorId, statusFilter, selectedTopic, sortBy, viralThreshold, postedWithin, Math.floor(nowMs / 60_000)]);
 
   // First time a post is opened without suggestions, ask Claude once (if the engine can).
   useEffect(() => {
@@ -1434,7 +1455,15 @@ export function App() {
             selectedTopic={selectedTopic}
             onChangeTopic={setSelectedTopic}
             sortBy={sortBy}
-            onChangeSort={setSortBy}
+            onChangeSort={(v) => {
+              setSortBy(v);
+              localStorage.setItem('xreply-sort-v2', v);
+            }}
+            postedWithin={postedWithin}
+            onChangePostedWithin={(v) => {
+              setPostedWithin(v);
+              localStorage.setItem('xreply-posted-within', v);
+            }}
             viralThreshold={viralThreshold}
             selectedRowIds={selectedRowIds}
             onToggleRowCheck={(id) =>
