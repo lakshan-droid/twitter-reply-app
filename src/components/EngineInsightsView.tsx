@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { timeAgoLabel } from '../utils/postTime';
 import { Brain, Flame, RefreshCw, Star, TrendingDown, TrendingUp } from 'lucide-react';
 import { TweetPost } from '../types';
 import { EngineInsights, learning, LearningDay, PatternRow } from '../utils/engineClient';
@@ -223,7 +224,7 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
                     {p.authorName}
                   </strong>{' '}
                   <span style={{ color: 'var(--muted)' }}>
-                    {p.handle} · {p.timeAgo}
+                    {p.handle} · {timeAgoLabel(p)}
                   </span>
                   <span
                     style={{

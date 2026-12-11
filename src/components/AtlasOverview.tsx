@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { timeAgoLabel } from '../utils/postTime';
 import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
   ArrowRight,
@@ -491,7 +492,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                       {post.authorName}
                     </div>
                     <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                      {post.timeAgo}
+                      {timeAgoLabel(post)}
                     </div>
                   </div>
                   <a

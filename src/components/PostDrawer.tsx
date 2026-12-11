@@ -12,6 +12,7 @@ import {
   X,
 } from 'lucide-react';
 import { AiStatus } from '../utils/engineClient';
+import { postedLabel, timeAgoLabel } from '../utils/postTime';
 import {
   AdminSettings,
   ConnectedAccount,
@@ -194,7 +195,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               <div>
                 <div style={{ fontWeight: 700 }}>{post.authorName}</div>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  {post.handle} · {post.timestampLabel}
+                  {post.handle} · {postedLabel(post) || post.timestampLabel} · {timeAgoLabel(post)}
                 </div>
               </div>
               <div style={{ marginLeft: 'auto', textAlign: 'right' }}>

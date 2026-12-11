@@ -17,6 +17,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  PostedWithin,
   SortOption,
   StatusFilter,
   TeamMember,
@@ -24,6 +25,7 @@ import {
   ViewMode,
 } from '../types';
 import { formatCompactNumber } from '../utils/replyHelpers';
+import { postedLabel, timeAgoLabel } from '../utils/postTime';
 import { buildShareableText, downloadPostsCsv } from '../utils/exportLinks';
 
 interface FeedViewProps {
@@ -40,6 +42,8 @@ interface FeedViewProps {
   onChangeTopic: (t: string) => void;
   sortBy: SortOption;
   onChangeSort: (s: SortOption) => void;
+  postedWithin: PostedWithin;
+  onChangePostedWithin: (w: PostedWithin) => void;
   /** Posts at or above this predicted chance (0..1) count as "Likely viral". */
   viralThreshold?: number;
   selectedRowIds: Set<number>;
@@ -73,6 +77,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
   onChangeTopic,
   sortBy,
   onChangeSort,
+  postedWithin,
+  onChangePostedWithin,
   viralThreshold = 0.5,
   selectedRowIds,
   onToggleRowCheck,
@@ -185,10 +191,25 @@ export const FeedView: React.FC<FeedViewProps> = ({
             value={sortBy}
             onChange={(e) => onChangeSort(e.target.value as SortOption)}
           >
-            <option value="Viral chance">Sort: Viral chance</option>
-            <option value="Relevance">Sort: Relevance</option>
-            <option value="Fastest growing">Sort: Fastest growing</option>
+            <option value="Best right now">Sort: Best right now</option>
             <option value="Latest">Sort: Latest</option>
+            <option value="Viral chance">Sort: Viral chance</option>
+            <option value="Fastest growing">Sort: Fastest growing</option>
+            <option value="Relevance">Sort: Relevance</option>
+          </select>
+
+          <select
+            aria-label="Posted within"
+            className="btn"
+            value={postedWithin}
+            onChange={(e) => onChangePostedWithin(e.target.value as PostedWithin)}
+            title="Hides unclaimed posts older than this. Posts you are working on always show."
+          >
+            <option value="6h">Posted: last 6 hours</option>
+            <option value="24h">Posted: last 24 hours</option>
+            <option value="48h">Posted: last 2 days</option>
+            <option value="7d">Posted: last 7 days</option>
+            <option value="all">Posted: any time</option>
           </select>
 
           <div className="toggle-wrap">
@@ -379,8 +400,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                       <td style={{ maxWidth: 360 }}>
                         <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, fontSize: 13 }}>
                           <span>{post.authorName}</span>
-                          <span style={{ fontWeight: 500, fontSize: 11.5, color: 'var(--muted)' }}>
-                            · {post.timeAgo}
+                          <span style={{ fontWeight: 500, fontSize: 11.5, color: 'var(--muted)' }} title={postedLabel(post)}>
+                            · {timeAgoLabel(post)}
                           </span>
                           {post.source === 'Watchlist' && (
                             <span style={{ fontSize: 10.5, fontWeight: 700, color: 'var(--coral)' }}>
@@ -559,8 +580,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
                     </div>
                     <div>
                       <div style={{ fontWeight: 700 }}>{post.authorName}</div>
-                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                        {post.handle} · {post.timeAgo}
+                      <div style={{ fontSize: 11.5, color: 'var(--muted)' }} title={postedLabel(post)}>
+                        {post.handle} · {timeAgoLabel(post)}
                       </div>
                     </div>
                     <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
