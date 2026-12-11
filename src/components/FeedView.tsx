@@ -644,8 +644,13 @@ export const FeedView: React.FC<FeedViewProps> = ({
 
 /** Predicted viral chance with the reasons as a tooltip, and the real outcome once known. */
 const ViralChance: React.FC<{ post: TweetPost; threshold: number }> = ({ post, threshold }) => {
+  const agentBadge = (post.agentPriority ?? 0) >= 2 ? (
+    <span className="status-pill pending" title={post.agentWhy} style={{ fontSize: 10, padding: '2px 6px', marginLeft: 4 }}>
+      Agent: {post.agentPriority === 3 ? 'Urgent' : 'High'}
+    </span>
+  ) : null;
   if (post.viralChance === null || post.viralChance === undefined) {
-    return <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>;
+    return <span style={{ fontSize: 12, color: 'var(--muted)' }}>—{agentBadge}</span>;
   }
   const pct = Math.round(post.viralChance * 100);
   const hot = post.viralChance >= threshold;
@@ -655,6 +660,7 @@ const ViralChance: React.FC<{ post: TweetPost; threshold: number }> = ({ post, t
       <span style={{ fontSize: 12.5, fontWeight: 750, color: hot ? 'var(--coral)' : 'var(--ink-secondary)', display: 'block' }}>
         {hot ? '🔥 ' : ''}
         {pct}%
+        {agentBadge}
       </span>
       {post.isViral !== null && post.isViral !== undefined ? (
         <span style={{ fontSize: 10.5, color: 'var(--muted)' }}>{post.isViral ? 'Went viral' : 'Did not go viral'}</span>

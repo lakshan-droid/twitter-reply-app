@@ -25,6 +25,7 @@ export type NavPage =
   | 'Watchlist'
   | 'News Signals'
   | 'Engine Insights'
+  | 'Agent'
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';
@@ -128,6 +129,8 @@ export interface TweetPost {
   postedAt?: string;
   /** Predicted chance (0..1) this post goes viral, and why. */
   viralChance?: number | null;
+  agentPriority?: number;
+  agentWhy?: string;
   scoreReasons?: Array<{ label: string; impact: number }>;
   scoredAt?: string | null;
   firstAlertAt?: string | null;
@@ -252,6 +255,11 @@ export interface EngineWorkerStatus {
 
 /** Engine settings (budget, learning, Claude suggestions). */
 export interface EngineSettings {
+  agentEnabled: boolean;
+  agentTriageDailyLimit: number;
+  agentDeepDailyLimit: number;
+  agentDailyBudgetUsd: number;
+  agentAlertMinPriority: number;
   costPerReadUsd: number;
   dailyReadCap: number;
   budgetShares: Record<BudgetCategory, number>;

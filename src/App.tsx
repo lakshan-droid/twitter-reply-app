@@ -57,6 +57,7 @@ import { ModalDialog } from './components/ModalDialog';
 import { AuthScreen } from './components/AuthScreen';
 import { EngineBudgetCard } from './components/EngineBudgetCard';
 import { EngineInsightsView } from './components/EngineInsightsView';
+import { AgentView } from './components/AgentView';
 import { NewsSignalsView } from './components/NewsSignalsView';
 import { AiStatus, applyEngineSync, engine, EngineSync, WatchlistsResponse } from './utils/engineClient';
 import { EngineAccount, EngineWatchlist } from './types';
@@ -98,6 +99,10 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   'Engine Insights': {
     title: 'Engine Insights',
     subtitle: 'What the engine learned, how accurate it is getting, and what is rising today.',
+  },
+  Agent: {
+    title: 'Agent',
+    subtitle: 'Decisions, reply drafts, playbooks and daily briefs from the always-on agent.',
   },
   'Accounts & Team': {
     title: 'Team Members & Connected Accounts',
@@ -1520,6 +1525,15 @@ export function App() {
             onNotify={notify}
             onPostsChanged={() => void refreshEngine()}
           />
+        )}
+
+        {activePage === 'Agent' && (
+          <AgentView posts={posts} isAdmin={actor.role === 'Admin'} onNotify={notify}
+            onOpenPost={(id, draft) => {
+              const post = posts.find((p) => p.id === id);
+              if (post && draft !== undefined) setDrafts((prev) => ({ ...prev, [id]: { ...getDraft(post), text: draft } }));
+              setDrawerPostId(id);
+            }} />
         )}
 
         {activePage === 'Engine Insights' && (

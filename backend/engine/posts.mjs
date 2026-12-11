@@ -37,6 +37,8 @@ export function appIdFor(xPostId) {
 function overlayFields(r) {
   return {
     viralChance: r.viral_score ?? null,
+    agentPriority: Number(r.agent_priority ?? 0),
+    agentWhy: r.agent_why || '',
     score: r.viral_score === null || r.viral_score === undefined ? undefined : Math.round(r.viral_score * 100),
     scoreReasons: parseJson(r.score_reasons, []),
     scoredAt: r.score_at || null,
