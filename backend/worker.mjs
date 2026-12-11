@@ -98,6 +98,11 @@ async function holdLease(db) {
 }
 
 async function main() {
+  if (getDbTarget().kind !== 'pg' && process.env.ALLOW_LOCAL_WORKER !== '1') {
+    log('refusing to start: no SUPABASE_DB_URL, so this would buy X reads into a local SQLite file the live app never sees. ' +
+      'Production fetches run in the cloud via /api/cron/scheduled-fetch. For local development set ALLOW_LOCAL_WORKER=1.');
+    process.exit(1);
+  }
   const db = await getDb();
   await ensureSeedData();
   const target = getDbTarget();
