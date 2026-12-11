@@ -306,6 +306,76 @@ function schema(d) {
         `ALTER TABLE engine_posts ADD COLUMN terms TEXT`,
       ],
     },
+    {
+      version: 6,
+      name: 'always-on agent: events, runs, playbooks, briefs',
+      statements: [
+        // Something worth a look happened (see docs/AGENT.md for kinds). One row per (kind, dedupe_key).
+        `CREATE TABLE IF NOT EXISTS engine_agent_events (
+          id ${ID},
+          kind TEXT NOT NULL,
+          dedupe_key TEXT NOT NULL,
+          post_id ${INT},
+          story_id ${INT},
+          detail TEXT NOT NULL DEFAULT '{}',
+          status TEXT NOT NULL DEFAULT 'new',
+          created_at TEXT NOT NULL DEFAULT ${NOW},
+          handled_at TEXT,
+          UNIQUE (kind, dedupe_key)
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_agent_events_status ON engine_agent_events(status, created_at)`,
+        // One agent decision: triage only, or triage + deep pass.
+        `CREATE TABLE IF NOT EXISTS engine_agent_runs (
+          id ${ID},
+          event_id ${INT},
+          post_id ${INT},
+          story_id ${INT},
+          stage TEXT NOT NULL,
+          priority ${INT} NOT NULL DEFAULT 0,
+          decision TEXT NOT NULL DEFAULT 'skip',
+          why_now TEXT,
+          angle TEXT,
+          drafts TEXT NOT NULL DEFAULT '[]',
+          tools_used TEXT NOT NULL DEFAULT '[]',
+          model TEXT,
+          input_tokens ${INT} NOT NULL DEFAULT 0,
+          output_tokens ${INT} NOT NULL DEFAULT 0,
+          cost_usd ${REAL} NOT NULL DEFAULT 0,
+          alerted ${INT} NOT NULL DEFAULT 0,
+          error TEXT,
+          playbook_version ${INT},
+          started_at TEXT NOT NULL DEFAULT ${NOW},
+          finished_at TEXT,
+          outcome_viral ${INT},
+          graded_at TEXT
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_agent_runs_started ON engine_agent_runs(started_at)`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_agent_runs_post ON engine_agent_runs(post_id)`,
+        // Versioned, AI-written lessons the agent reads before every deep pass.
+        `CREATE TABLE IF NOT EXISTS engine_playbooks (
+          id ${ID},
+          version ${INT} NOT NULL UNIQUE,
+          day TEXT NOT NULL,
+          content TEXT NOT NULL,
+          stats TEXT NOT NULL DEFAULT '{}',
+          active ${INT} NOT NULL DEFAULT 0,
+          model TEXT,
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        )`,
+        // One daily brief for the team.
+        `CREATE TABLE IF NOT EXISTS engine_briefs (
+          id ${ID},
+          day TEXT NOT NULL UNIQUE,
+          content TEXT NOT NULL,
+          delivered TEXT NOT NULL DEFAULT '[]',
+          model TEXT,
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        )`,
+        `ALTER TABLE engine_posts ADD COLUMN agent_priority ${INT}`,
+        `ALTER TABLE engine_posts ADD COLUMN agent_why TEXT`,
+        `ALTER TABLE engine_posts ADD COLUMN agent_run_at TEXT`,
+      ],
+    },
   ];
 }
 
