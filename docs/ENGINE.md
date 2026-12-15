@@ -186,3 +186,7 @@ database, including authentication, schemas, rate limiting, ranking and draft pe
 3. Add Anthropic credentials to the API server environment for reply suggestions.
 4. On an always-on machine: clone the repo, `npm install`, configure the same database and
    Anthropic credentials, then `npm run worker`.
+
+## Always-on agent
+
+See [AGENT.md](AGENT.md): event triggers, cheap triage, a deep pass with the engine tools above, Slack/Telegram alerts, and nightly grading, playbook and daily brief.

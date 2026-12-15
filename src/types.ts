@@ -25,6 +25,7 @@ export type NavPage =
   | 'Watchlist'
   | 'News Signals'
   | 'Engine Insights'
+  | 'Agent'
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';
@@ -38,7 +39,9 @@ export interface RegionalTrend {
 }
 
 export type StatusFilter = 'All' | 'Likely viral' | 'Unclaimed' | 'In progress' | 'Pending approval' | 'Replied';
-export type SortOption = 'Viral chance' | 'Relevance' | 'Fastest growing' | 'Latest';
+export type SortOption = 'Best right now' | 'Viral chance' | 'Relevance' | 'Fastest growing' | 'Latest';
+/** Hide unclaimed posts published longer ago than this. */
+export type PostedWithin = '6h' | '24h' | '48h' | '7d' | 'all';
 export type ViewMode = 'table' | 'cards';
 
 export interface TeamMember {
@@ -128,6 +131,8 @@ export interface TweetPost {
   postedAt?: string;
   /** Predicted chance (0..1) this post goes viral, and why. */
   viralChance?: number | null;
+  agentPriority?: number;
+  agentWhy?: string;
   scoreReasons?: Array<{ label: string; impact: number }>;
   scoredAt?: string | null;
   firstAlertAt?: string | null;
@@ -252,6 +257,11 @@ export interface EngineWorkerStatus {
 
 /** Engine settings (budget, learning, Claude suggestions). */
 export interface EngineSettings {
+  agentEnabled: boolean;
+  agentTriageDailyLimit: number;
+  agentDeepDailyLimit: number;
+  agentDailyBudgetUsd: number;
+  agentAlertMinPriority: number;
   costPerReadUsd: number;
   dailyReadCap: number;
   budgetShares: Record<BudgetCategory, number>;

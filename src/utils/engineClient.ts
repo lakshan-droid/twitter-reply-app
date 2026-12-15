@@ -37,6 +37,8 @@ export type EngineOverlay = Partial<
   Pick<
     TweetPost,
     | 'viralChance'
+    | 'agentPriority'
+    | 'agentWhy'
     | 'score'
     | 'scoreReasons'
     | 'scoredAt'
@@ -126,6 +128,8 @@ export function applyEngineSync(prev: TweetPost[], sync: Pick<EngineSync, 'overl
     const merged: TweetPost = { ...p, ...o, aiSuggestions: o.aiSuggestions ?? p.aiSuggestions, engineTracked: true };
     const differs =
       p.viralChance !== merged.viralChance ||
+      p.agentPriority !== merged.agentPriority ||
+      p.agentWhy !== merged.agentWhy ||
       p.aiGeneratedAt !== merged.aiGeneratedAt ||
       p.aiStatus !== merged.aiStatus ||
       p.likes !== merged.likes ||
@@ -240,4 +244,92 @@ export const news = {
   removeSource: (id: number) => call<{ sources: NewsSource[] }>(`/news/sources/${id}`, 'DELETE'),
   searchX: (storyId: number) => call<{ stories: NewsStory[] }>(`/news/stories/${storyId}/xcheck`, 'POST'),
   dismiss: (storyId: number) => call<{ stories: NewsStory[] }>(`/news/stories/${storyId}/dismiss`, 'POST'),
+};
+
+// ---- always-on agent ----
+export type AgentSettings = Pick<EngineSettings, 'agentEnabled' | 'agentTriageDailyLimit' | 'agentDeepDailyLimit' | 'agentDailyBudgetUsd' | 'agentAlertMinPriority'>;
+
+export interface AgentStatus {
+  enabled: boolean;
+  configured: boolean;
+  channels: string[];
+  usage: { day?: string; triage?: number; deep?: number; triageCalls?: number; deepCalls?: number; costUsd?: number };
+  settings: AgentSettings;
+  worker: EngineWorkerStatus;
+}
+
+export interface AgentRun {
+  id: number;
+  post_id: number | null;
+  story_id: number | null;
+  x_post_id: string | null;
+  handle: string | null;
+  text: string | null;
+  url: string | null;
+  viral_score: number | null;
+  title: string | null;
+  stage: string;
+  priority: number;
+  decision: string;
+  why_now: string | null;
+  angle: string | null;
+  drafts: Array<{ style: string; text: string; reason?: string }>;
+  tools_used: string[];
+  cost_usd: number;
+  alerted: boolean;
+  error: string | null;
+  started_at: string;
+  finished_at: string | null;
+}
+
+export interface AgentPlaybook {
+  version: number;
+  day: string;
+  created_at: string;
+  content: {
+    summary?: string;
+    rules?: Array<{ rule: string; evidence: string }>;
+    watchAccounts?: string[];
+    hotTopics?: string[];
+    replyStyles?: Array<{ style: string; when: string }>;
+    avoid?: string[];
+  };
+  stats: Record<string, unknown>;
+}
+
+export interface AgentBrief {
+  day: string;
+  content: { headline?: string; rising?: unknown[]; angles?: unknown[] };
+  delivered: string[];
+}
+
+export interface AgentStats {
+  precision?: number | null;
+  recall?: number | null;
+  viralPosts?: number;
+  caughtViralPosts?: number;
+  highPriority?: number;
+  costPerUsefulAlert?: number | null;
+  /** Viral posts the agent did not mark High or Urgent in time. Text is the post's own words (display only). */
+  missed?: Array<{ postId: number; viralScore: number; untrusted_text: { handle: string; text: string } }>;
+}
+
+export interface AgentEvents {
+  status: string;
+  count: number;
+  byKind: Record<string, number>;
+  events: Array<{ id: number; kind: string; status: string; detail: Record<string, unknown>; created_at: string }>;
+}
+
+export const agent = {
+  status: () => call<AgentStatus>('/agent/status'),
+  runs: (filter: 'All' | 'High+' | 'Alerts' = 'All') =>
+    call<{ runs: AgentRun[] }>(`/agent/runs?limit=50&minPriority=${filter === 'High+' ? 2 : 0}${filter === 'Alerts' ? '&alerted=1' : ''}`),
+  events: (status = 'new') => call<AgentEvents>(`/agent/events?status=${encodeURIComponent(status)}`),
+  playbook: () => call<{ active: AgentPlaybook | null; versions: AgentPlaybook[] }>('/agent/playbook'),
+  activate: (version: number) => call<{ active: AgentPlaybook | null; versions: AgentPlaybook[]; available: boolean }>(`/agent/playbook/${version}/activate`, 'POST'),
+  briefs: () => call<{ briefs: AgentBrief[] }>('/agent/briefs'),
+  stats: () => call<{ stats: AgentStats }>('/agent/stats'),
+  runNightly: () => call<{ result: unknown; available: boolean }>('/agent/nightly/run', 'POST'),
+  updateSettings: (patch: Partial<AgentSettings>) => call<{ settings: AgentSettings }>('/agent/settings', 'PATCH', patch),
 };

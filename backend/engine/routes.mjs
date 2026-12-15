@@ -64,6 +64,11 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
   try {
     await ensureSeedData(rootDir);
 
+    if (p.startsWith('/api/engine/agent/')) {
+      const { handleAgentRequest } = await import('./agent/routes.mjs');
+      return handleAgentRequest(req, res, { user, url, readJsonBody, sendJson, rootDir });
+    }
+
     // ---- sync / status ----
     if (p === '/api/engine/sync' && m === 'GET') return sendJson(res, 200, await syncPayload(rootDir));
     if (p === '/api/engine/status' && m === 'GET') {

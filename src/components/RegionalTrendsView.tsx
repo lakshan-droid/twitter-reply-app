@@ -1,4 +1,5 @@
 import React from 'react';
+import { timeAgoLabel } from '../utils/postTime';
 import {
   ArrowUpRight,
   ExternalLink,
@@ -212,7 +213,7 @@ export const RegionalTrendsView: React.FC<RegionalTrendsViewProps> = ({
                     <div style={{ minWidth: 0 }}>
                       <div style={{ fontWeight: 700, fontSize: 13.5 }}>{post.authorName}</div>
                       <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                        {post.handle} · {post.timeAgo}
+                        {post.handle} · {timeAgoLabel(post)}
                       </div>
                     </div>
                   </div>

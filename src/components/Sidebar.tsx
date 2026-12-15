@@ -4,6 +4,7 @@ import {
   CheckSquare,
   DollarSign,
   Brain,
+  Bot,
   Eye,
   Newspaper,
   FileEdit,
@@ -55,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     { id: 'My Drafts', label: 'My Drafts', icon: <FileEdit size={17} /> },
     { id: 'News Signals', label: 'News Signals', icon: <Newspaper size={17} /> },
     { id: 'Engine Insights', label: 'Engine Insights', icon: <Brain size={17} /> },
+    { id: 'Agent', label: 'Agent', icon: <Bot size={17} /> },
     { id: 'Watchlist', label: 'Watchlist & Stars', icon: <Eye size={17} /> },
     { id: 'Accounts & Team', label: 'Accounts & Team', icon: <Users size={17} /> },
     ...(actor.role === 'Admin'

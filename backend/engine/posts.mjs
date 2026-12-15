@@ -37,6 +37,8 @@ export function appIdFor(xPostId) {
 function overlayFields(r) {
   return {
     viralChance: r.viral_score ?? null,
+    agentPriority: Number(r.agent_priority ?? 0),
+    agentWhy: r.agent_why || '',
     score: r.viral_score === null || r.viral_score === undefined ? undefined : Math.round(r.viral_score * 100),
     scoreReasons: parseJson(r.score_reasons, []),
     scoredAt: r.score_at || null,
@@ -127,7 +129,9 @@ export async function listOverlay({ hours = 48, threshold = 0.3 } = {}, rootDir 
   for (const r of rows) {
     overlay[r.x_post_id] = overlayFields(r);
     const worthShowing =
-      r.account_id || (r.viral_score ?? 0) >= threshold || Number(r.views) >= 3000 || parseJson(r.ai_suggestions, []).length > 0;
+      r.account_id || (r.viral_score ?? 0) >= threshold || Number(r.views) >= 3000 || parseJson(r.ai_suggestions, []).length > 0 ||
+      // On-theme Hey Open posts with early traction: worth seeing before they reach 3K views.
+      ((Number(r.likes) >= 10 || Number(r.views) >= 1000) && heyOpenThemesFor(r.text, r.author_handle).length > 0);
     if (worthShowing && newPosts.length < 200) newPosts.push(toTweetPost(r));
   }
   return { overlay, newPosts };

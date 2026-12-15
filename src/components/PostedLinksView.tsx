@@ -1,4 +1,5 @@
 import React from 'react';
+import { timeAgoLabel } from '../utils/postTime';
 import { ArrowUpRight, ExternalLink } from 'lucide-react';
 import { TeamMember, TweetPost } from '../types';
 
@@ -173,7 +174,7 @@ export const PostedLinksView: React.FC<PostedLinksViewProps> = ({
                         </div>
                       </td>
                       <td style={{ fontSize: 12, color: 'var(--muted)', whiteSpace: 'nowrap' }}>
-                        {post.doneTime || post.timeAgo}
+                        {post.doneTime || timeAgoLabel(post)}
                       </td>
                     </tr>
                   );

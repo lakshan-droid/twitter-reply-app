@@ -19,6 +19,9 @@ import { runNewsCycle } from './engine/news/cycle.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
 import { autoDraftSuggestions } from './engine/ai/replies.mjs';
 import { runScheduledFetch } from './engine/digest.mjs';
+import { detectEvents } from './engine/agent/events.mjs';
+import { runAgentCycle } from './engine/agent/run.mjs';
+import { runNightly } from './engine/agent/nightly.mjs';
 
 const TICK_MS = 5_000;
 const LEASE_MS = 60_000;
@@ -82,6 +85,10 @@ const JOBS = [
   },
   // ---- Claude reply suggestions ----
   { name: 'draft-replies', everyMs: 60_000, run: () => autoDraftSuggestions({ limit: 4 }) },
+  // ---- always-on agent (docs/AGENT.md) ----
+  { name: 'agent-events', everyMs: 30_000, run: () => detectEvents() },
+  { name: 'agent-run', everyMs: 20_000, run: () => runAgentCycle() },
+  { name: 'agent-nightly', everyMs: 10 * 60_000, run: () => runNightly() },
 ];
 
 function log(...args) {

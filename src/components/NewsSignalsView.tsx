@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import { timeAgoLabel } from '../utils/postTime';
 import { ExternalLink, Flame, Landmark, Plus, RefreshCw, Search, Trash2, X as XIcon } from 'lucide-react';
 import { TweetPost } from '../types';
 import { news, NewsSource, NewsStory } from '../utils/engineClient';
@@ -364,7 +365,7 @@ export const NewsSignalsView: React.FC<NewsSignalsViewProps> = ({ posts, isAdmin
                     <strong style={{ color: (p.viralChance ?? 0) >= 0.5 ? 'var(--coral)' : undefined }}>
                       {p.viralChance !== null && p.viralChance !== undefined ? `${Math.round(p.viralChance * 100)}%` : '—'}
                     </strong>{' '}
-                    {p.authorName} <span style={{ color: 'var(--muted)' }}>{p.handle} · {p.timeAgo}</span>
+                    {p.authorName} <span style={{ color: 'var(--muted)' }}>{p.handle} · {timeAgoLabel(p)}</span>
                     <span style={{ display: 'block', fontSize: 11.5, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                       {p.text}
                     </span>
