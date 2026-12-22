@@ -1846,7 +1846,7 @@ export async function fetchViralPosts({
   force = false,
   // How far back keyword search looks when there is no cursor yet. Hey Open topics default to 4 hours.
   hoursBack,
-  // Most posts this fetch may buy (default X_FETCH_MAX_READS, else 300).
+  // Most posts this fetch may buy (default X_FETCH_MAX_READS, else 2000 = $10.00).
   maxReads,
   // Engine ledger category the reads are filed under ('digest' for the scheduled fetch).
   ledgerCategory = 'discovery',
@@ -2047,9 +2047,9 @@ export async function fetchViralPosts({
     throw err;
   }
 
-  const configuredCap = Number(maxReads ?? env.X_FETCH_MAX_READS ?? 300);
-  const fetchCap = Number.isFinite(configuredCap) ? Math.max(0, Math.floor(configuredCap)) : 300;
-  const keywordReadCap = Math.max(0, Math.min(fetchCap, remainingBudgetReads - totalReadCount));
+  const configuredCap = Number(maxReads ?? env.X_FETCH_MAX_READS ?? 2000);
+  const fetchCap = Number.isFinite(configuredCap) ? Math.max(0, Math.floor(configuredCap)) : 2000;
+  const keywordReadCap = Math.max(0, Math.min(fetchCap - totalReadCount, remainingBudgetReads - totalReadCount));
   const activeTopicItems = keywordTopicItems.slice(0, Math.floor(keywordReadCap / 10));
   const perQueryBudget = Math.floor(keywordReadCap / Math.max(1, activeTopicItems.length));
   const perQueryMax = Math.min(100, Math.max(10, Number(maxResults) || 100), perQueryBudget);
