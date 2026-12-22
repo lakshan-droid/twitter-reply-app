@@ -61,7 +61,8 @@ function postDetails(row) {
   const post = memoryPost(row);
   return {
     ...post,
-    untrusted_text: { ...post.untrusted_text, suggestions: parseJson(row.ai_suggestions, []), styles: parseJson(row.ai_styles, []), why: row.why },
+    post_type: row.post_type || null,
+    untrusted_text: { ...post.untrusted_text, about: row.post_about || null, suggestions: parseJson(row.ai_suggestions, []), styles: parseJson(row.ai_styles, []), why: row.why },
     metrics: Object.fromEntries(['likes', 'reposts', 'replies', 'quotes', 'bookmarks', 'views'].map((key) => [key, Number(row[key] || 0)])),
     score_reasons: parseJson(row.score_reasons, []), ai_status: row.ai_status, ai_generated_at: row.ai_generated_at,
   };

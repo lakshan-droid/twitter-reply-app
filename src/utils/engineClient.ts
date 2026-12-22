@@ -333,3 +333,34 @@ export const agent = {
   runNightly: () => call<{ result: unknown; available: boolean }>('/agent/nightly/run', 'POST'),
   updateSettings: (patch: Partial<AgentSettings>) => call<{ settings: AgentSettings }>('/agent/settings', 'PATCH', patch),
 };
+
+// ---- Talk to the Brain (Admins only)
+export type BrainNoteKind = 'Focus' | 'Avoid' | 'Style' | 'Context';
+export interface BrainNoteInput { kind: BrainNoteKind; text: string; expiresOn: string }
+export interface BrainNote { id: number; kind: BrainNoteKind; text: string; createdBy: string; createdAt: string; expiresAt: string | null; expired: boolean }
+export interface BrainMessage { id: number; role: 'user' | 'brain'; text: string; tools: string[]; proposedNotes: BrainNoteInput[]; at: string }
+export interface BrainUsage { costUsd: number; calls: number; limitUsd: number }
+export interface BrainOverview {
+  configured: boolean;
+  workerAlive: boolean;
+  notes: BrainNote[];
+  messages: BrainMessage[];
+  usage: BrainUsage;
+  learning: {
+    totals: { posts: number; labelled: number; viral: number };
+    postTypes: { days: number; understood: number; waiting: number; types: { type: string; posts: number; labelled: number; viral: number; viralRate: number | null }[] };
+    model: { id: number | null; samples?: number };
+    days: { day: string; auc: number | null; earlyCatchRate: number | null; summary: string }[];
+    playbook: { version: number; untrusted_text: { summary?: string } | null } | null;
+  };
+}
+
+export const brain = {
+  overview: () => call<BrainOverview>('/brain/overview'),
+  ask: (message: string) => call<{ messages: BrainMessage[]; usage: BrainUsage }>('/brain/chat', 'POST', { message }),
+  newChat: () => call<{ ok: boolean }>('/brain/chat/new', 'POST', {}),
+  understand: () => call<{ tagged: number; reason?: string }>('/brain/understand', 'POST', {}),
+  addNote: (note: BrainNoteInput) => call<{ note: BrainNote }>('/brain/notes', 'POST', note),
+  updateNote: (id: number, note: BrainNoteInput) => call<{ note: BrainNote }>(`/brain/notes/${id}`, 'PATCH', note),
+  deleteNote: (id: number) => call<{ ok: boolean }>(`/brain/notes/${id}`, 'DELETE'),
+};

@@ -60,6 +60,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { EngineBudgetCard } from './components/EngineBudgetCard';
 import { EngineInsightsView } from './components/EngineInsightsView';
 import { AgentView } from './components/AgentView';
+import { BrainView } from './components/BrainView';
 import { NewsSignalsView } from './components/NewsSignalsView';
 import { AiStatus, applyEngineSync, engine, EngineSync, WatchlistsResponse } from './utils/engineClient';
 import { EngineAccount, EngineWatchlist } from './types';
@@ -105,6 +106,10 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   Agent: {
     title: 'Agent',
     subtitle: 'Decisions, reply drafts, playbooks and daily briefs from the always-on agent.',
+  },
+  Brain: {
+    title: 'Talk to the Brain',
+    subtitle: 'Ask what it has learned, and teach it what matters. Admins only.',
   },
   'Accounts & Team': {
     title: 'Team Members & Connected Accounts',
@@ -1555,6 +1560,8 @@ export function App() {
             onPostsChanged={() => void refreshEngine()}
           />
         )}
+
+        {activePage === 'Brain' && actor.role === 'Admin' && <BrainView onNotify={notify} />}
 
         {activePage === 'Agent' && (
           <AgentView posts={posts} isAdmin={actor.role === 'Admin'} onNotify={notify}

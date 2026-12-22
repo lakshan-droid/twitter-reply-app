@@ -7,6 +7,7 @@ import { getCredentialsPath, loadConfig } from '@anthropic-ai/sdk/core/credentia
 import { getDb, getState, nowIso, parseJson, setState, utcDay } from '../db.mjs';
 import { getSettings, updateSettings } from '../settings.mjs';
 import { loadEnvFile } from '../../xApi.mjs';
+import { notesPrompt } from '../brain/notes.mjs';
 import { keywordHits } from '../news/text.mjs';
 import { applyReplyGuards, heyOpenThemesFor, HEYOPEN_REPLY_RULES } from '../../heyopen.mjs';
 
@@ -275,7 +276,8 @@ async function viaCompat({ model, rules, voice, user, schema, db, provider, scop
 
 /**
  * One structured (JSON-schema) call through the configured provider: OpenLedger, OpenRouter or the Anthropic API.
- * Returns { parsed, model, usage }. scope: 'ai' (reply suggestions) or 'agent'.
+ * Returns { parsed, model, usage }. scope: whose daily usage it counts toward,
+ * 'ai' (reply suggestions), 'agent', 'brain' (chat) or 'types' (post labels).
  */
 export async function viaApi({ model, rules, voice, user, schema, db, rootDir, scope = 'ai' }) {
   const env = loadEnvFile(rootDir);
@@ -392,6 +394,7 @@ async function postBrief(db, post) {
     `Engagement so far: ${post.likes} likes, ${post.reposts} reposts, ${post.replies} replies, ${post.views} views`,
     `Topics: ${parseJson(post.categories, []).join(', ') || 'unknown'}`,
   ];
+  if (post.post_type) lines.push(`Post type: ${post.post_type}${post.post_about ? ` (${post.post_about})` : ''}`);
   const themes = heyOpenThemesFor(post.text, post.author_handle).map((t) => t.replace(/^Hey Open: /, ''));
   if (themes.length) lines.push(`Hey Open themes in this post: ${themes.join(', ')}`);
   // Outside news this post is about, if any (helps the replies be specific and timely).
@@ -428,12 +431,13 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
   try {
     const user = await postBrief(db, post);
     const voice = await brandVoiceFor(db, settings);
-    const result = await viaApi({ model: REPLY_MODEL, rules: SYSTEM_RULES, voice, user, schema: SCHEMA, db, rootDir });
+    const notes = await notesPrompt(rootDir);
+    const result = await viaApi({ model: REPLY_MODEL, rules: `${SYSTEM_RULES}${notes}`, voice, user, schema: SCHEMA, db, rootDir });
     const candidates = readCandidates(result.parsed);
     let suggestions = candidates.slice(0, 3).map((s) => ({ ...s, reason: 'Judge unavailable; kept in draft order.' }));
     try {
       const judged = await viaApi({
-        model: JUDGE_MODEL, rules: `${SYSTEM_RULES}\n\n${JUDGE_RULES}`, voice,
+        model: JUDGE_MODEL, rules: `${SYSTEM_RULES}\n\n${JUDGE_RULES}${notes}`, voice,
         user: JSON.stringify({ post: user, candidates: candidates.map((s, index) => ({ index, style: s.style, text: s.text,
           ...(s.violations.length ? { ruleBreaks: s.violations } : {}) })) }),
         schema: JUDGE_SCHEMA, db, rootDir,

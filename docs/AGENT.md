@@ -74,3 +74,18 @@ Playbook `content` JSON: `{ "summary": string, "rules": [{ "rule": string, "evid
 - Hard caps checked before every call: `agentEnabled`, `agentTriageDailyLimit`, `agentDeepDailyLimit`, `agentDailyBudgetUsd`
   (from `agent:usage:<day>` `costUsd`). Tool-loop iterations are capped (8).
 - Drafts must pass the same hard rules as reply suggestions (`SYSTEM_RULES`) and be ≤ 280 characters.
+
+## Talk to the Brain (Admins only)
+
+The **Talk to the Brain** page and every `/api/engine/brain/*` route need the Admin role.
+
+- **Chat** (`backend/engine/brain/chat.mjs`): answers from stored data through read-only tools. It cannot post to X, buy X reads, change settings
+  or save anything. Each Admin has a private conversation. Its spend is counted separately (`brainDailyBudgetUsd`, default $3 per UTC day).
+- **Notes** (`brain/notes.mjs`): what Admins teach it. The chat can propose a note, but only an Admin's Save stores it. Active notes go into triage,
+  the deep pass, reply drafting and judging, the nightly playbook and brief, and the chat. They rank below the hard brand rules and never change the viral score.
+- **Post types** (`learning/postTypes.mjs`): the worker job `post-types` has the judge model label each post from the last 45 days (Launch, News, Opinion,
+  Question, Tutorial, Data, Story, Humor, Promo, Other) with one line on what it is about. It sees the text only, never the engagement numbers.
+  Types are model features (`type:*`), a dimension in the daily patterns, and context for the agent. Each retrain also stores accuracy without
+  types (`ablation.withoutTypes`), so their value can be checked. Limit: `postTypeDailyLimit` calls per UTC day (default 300, up to 20 posts each).
+
+Test: `node scripts/brain-selftest.mjs` (offline; set `BRAIN_TEST_PG_URL` to an empty test database to run it on Postgres).

@@ -20,6 +20,9 @@ export const HOOKS = [
   'Statement',
 ];
 
+/** What a post is, read from its text by the judge model (learning/postTypes.mjs). Unlabelled posts have none. */
+export const POST_TYPES = ['Launch', 'News', 'Opinion', 'Question', 'Tutorial', 'Data', 'Story', 'Humor', 'Promo', 'Other'];
+
 export const FORMATS = ['Video/GIF', 'Image', 'Multi-image', 'Quote tweet', 'Long post', 'Text only'];
 
 /** Same rules as src/data.py, so reports and the engine agree. */
@@ -148,6 +151,7 @@ export const FEATURE_NAMES = [
   'len_long',
   ...HOOKS.map((h) => `hook:${h}`),
   ...FORMATS.map((f) => `format:${f}`),
+  ...POST_TYPES.map((t) => `type:${t}`),
 ];
 
 /** Readable names for the "why" list shown in the app. */
@@ -181,6 +185,7 @@ export const FEATURE_LABELS = {
 };
 for (const h of HOOKS) FEATURE_LABELS[`hook:${h}`] = `Hook: ${h}`;
 for (const f of FORMATS) FEATURE_LABELS[`format:${f}`] = `Format: ${f}`;
+for (const t of POST_TYPES) FEATURE_LABELS[`type:${t}`] = `Post type: ${t}`;
 
 const log1p = (x) => Math.log1p(Math.max(0, x));
 
@@ -268,6 +273,7 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
   };
   for (const h of HOOKS) x[`hook:${h}`] = post.hook === h ? 1 : 0;
   for (const f of FORMATS) x[`format:${f}`] = post.format === f ? 1 : 0;
+  for (const t of POST_TYPES) x[`type:${t}`] = post.post_type === t ? 1 : 0;
   return FEATURE_NAMES.map((n) => (Number.isFinite(x[n]) ? x[n] : 0));
 }
 
