@@ -190,7 +190,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   return (
     <div className="atlas-grid">
       {/* TOP STATS & BRIEF SECTION */}
-      <div className="atlas-row-1" style={{ gridTemplateColumns: '1.45fr 1fr 0.72fr 0.72fr' }}>
+      <div className="atlas-row-1">
         <section className="atlas-card brief-card" aria-label="Team brief">
           <div className="atlas-card-head">
             <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>

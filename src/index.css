@@ -1329,7 +1329,7 @@ dialog.app-dialog::backdrop {
 
 .atlas-row-1 {
   display: grid;
-  grid-template-columns: 1.65fr 1fr;
+  grid-template-columns: 1.45fr 1fr 0.72fr 0.72fr;
   gap: 14px;
 }
 
@@ -1737,32 +1737,96 @@ dialog.app-dialog::backdrop {
 }
 
 @media (max-width: 1100px) {
+  .atlas-row-1 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 
-  .atlas-row-1,
   .atlas-row-2,
-  .atlas-row-3 {
+  .atlas-row-3,
+  .bento-2col {
     grid-template-columns: 1fr;
   }
 }
 
 @media (max-width: 760px) {
-  .atlas-shell {
-    grid-template-columns: 1fr;
+  .atlas-shell,
+  .atlas-shell.sidebar-expanded {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
+    overflow-x: hidden;
   }
 
-  .atlas-rail {
+  .atlas-rail,
+  .atlas-rail.expanded {
     position: static;
     height: auto;
+    min-width: 0;
     flex-direction: row;
+    align-items: center;
+    padding: 10px 14px;
   }
 
-  .atlas-rail-nav {
+  .atlas-rail .atlas-rail-nav {
+    flex: 1;
+    min-width: 0;
     flex-direction: row;
     overflow-x: auto;
   }
 
+  .atlas-rail.expanded .atlas-rail-btn,
+  .atlas-rail .atlas-rail-btn {
+    flex: none;
+    width: auto;
+  }
+
+  .atlas-rail .atlas-collapse-btn,
+  .atlas-rail .atlas-rail-top > div,
+  .atlas-rail .atlas-actor-pill {
+    display: none;
+  }
+
+  .atlas-main {
+    padding: 8px 12px 24px;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  .atlas-greeting {
+    font-size: 20px;
+  }
+
+  .atlas-search-cluster {
+    width: 100%;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .atlas-ask-btn {
+    flex: 1 1 200px;
+    min-width: 0;
+    justify-content: space-between;
+  }
+
+  .atlas-row-1,
+  .cards-grid,
   .agent-mini-grid {
     grid-template-columns: 1fr;
+  }
+
+  .atlas-brief-foot {
+    flex-wrap: wrap !important;
+  }
+
+  .feed-toolbar,
+  .feed-tabs-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 10px;
+  }
+
+  .drawer-panel {
+    max-width: 100vw;
+    border-left: none;
   }
 }
 
