@@ -536,17 +536,56 @@ async function openPostgres(url) {
   return api;
 }
 
+const ADD_COLUMN = /^ALTER TABLE (\w+) ADD COLUMN (\w+)/;
+const CREATE_TABLE = /^CREATE TABLE IF NOT EXISTS (\w+)/;
+
+/** What the database really has: 'table' and 'table.column' for every engine table. */
+async function existingObjects(db) {
+  const rows = await db.all(db.dialect === 'pg'
+    ? `SELECT table_name AS tbl, column_name AS col FROM information_schema.columns
+       WHERE table_schema::text = ANY (current_schemas(false)::text[]) AND table_name LIKE 'engine%'`
+    : `SELECT m.name AS tbl, c.name AS col FROM sqlite_master m JOIN pragma_table_info(m.name) c
+       WHERE m.type = 'table' AND m.name LIKE 'engine%'`);
+  return new Set(rows.flatMap((r) => [r.tbl, `${r.tbl}.${r.col}`]));
+}
+
+/** The table or column a statement adds, or null (indexes). */
+function addedBy(stmt) {
+  const column = stmt.match(ADD_COLUMN);
+  return column ? `${column[1]}.${column[2]}` : stmt.match(CREATE_TABLE)?.[1] || null;
+}
+
+/**
+ * Bring the database up to date. A version recorded as applied is not trusted on its own: if any table or
+ * column it adds is missing, it is applied again. Every statement only adds, so what exists is left untouched.
+ */
 async function migrate(db) {
   await db.exec(`CREATE TABLE IF NOT EXISTS engine_migrations (
     version INTEGER PRIMARY KEY,
     name TEXT NOT NULL,
     applied_at TEXT NOT NULL
   )`);
-  const done = new Set((await db.all('SELECT version FROM engine_migrations')).map((r) => Number(r.version)));
-  for (const m of schema(db.dialect)) {
-    if (done.has(m.version)) continue;
+  const recorded = async (q) => new Map((await q.all('SELECT version, name FROM engine_migrations')).map((r) => [Number(r.version), r.name]));
+  const isPending = (m, done, have) => !done.has(m.version) || m.statements.map(addedBy).some((name) => name && !have.has(name));
+  const migrations = schema(db.dialect);
+  const done = await recorded(db);
+  const have = await existingObjects(db);
+  if (!migrations.some((m) => isPending(m, done, have))) return;
+
+  for (const m of migrations) {
     await db.tx(async (t) => {
-      for (const stmt of m.statements) await t.exec(stmt);
+      // One process at a time (Vercel and the worker can start together), then look again.
+      if (t.dialect === 'pg') await t.get('SELECT pg_advisory_xact_lock(727001)');
+      const doneNow = await recorded(t);
+      const haveNow = await existingObjects(t);
+      if (!isPending(m, doneNow, haveNow)) return;
+      if (doneNow.has(m.version)) {
+        console.warn(`[engine] repairing database version ${m.version} ("${m.name}"): recorded as "${doneNow.get(m.version)}" but incomplete`);
+      }
+      for (const stmt of m.statements) {
+        if (ADD_COLUMN.test(stmt) && haveNow.has(addedBy(stmt))) continue;
+        await t.exec(stmt);
+      }
       await t.run(
         'INSERT INTO engine_migrations (version, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (version) DO NOTHING',
         m.version,
