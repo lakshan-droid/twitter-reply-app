@@ -30,6 +30,11 @@ export const DEFAULT_SETTINGS = {
   agentDailyBudgetUsd: 5,
   // Alert the team (Slack/Telegram) for decisions at or above this priority (0 skip .. 3 urgent).
   agentAlertMinPriority: 2,
+  // ---- Talk to the Brain (Admin chat) and post types ----
+  // Chat spend cap per UTC day in USD (estimated from tokens).
+  brainDailyBudgetUsd: 3,
+  // Post-label calls per UTC day (up to 20 posts each, judge model).
+  postTypeDailyLimit: 300,
   // Brand voice used when no app setting is available.
   brandVoice:
     'Hey Open (@heyopenai): direct, practical builder voice. Plain words, one clear point, no hype, no superlatives, no em dashes.',
@@ -78,7 +83,8 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
         clean[key] = Boolean(raw);
         break;
       case 'agentTriageDailyLimit':
-      case 'agentDeepDailyLimit': {
+      case 'agentDeepDailyLimit':
+      case 'postTypeDailyLimit': {
         const v = clampInt(raw, 0, 10_000);
         if (v !== null) clean[key] = v;
         break;
@@ -88,7 +94,8 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
         if (v !== null) clean[key] = v;
         break;
       }
-      case 'agentDailyBudgetUsd': {
+      case 'agentDailyBudgetUsd':
+      case 'brainDailyBudgetUsd': {
         const v = Number(raw);
         if (Number.isFinite(v) && v >= 0 && v <= 1000) clean[key] = Number(v.toFixed(2));
         break;

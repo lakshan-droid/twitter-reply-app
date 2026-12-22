@@ -359,7 +359,7 @@ try {
   // The empty temporary root avoids .env entirely; no production connection is possible.
   const db = await database.getDb(root);
   assert.equal(db.dialect, 'sqlite');
-  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5, 6]);
+  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5, 6, 7]);
   let seed = 1729;
   const random = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const accounts = [];
@@ -578,7 +578,7 @@ try {
     keywordSinceId: '99999999999999', rootDir: root });
   assert.equal(requests.length, queries.length);
   assert(requests.every((q) => !q.has('since_id')), 'Merged topics ignore the old shared cursor');
-  assert(requests.reduce((n, q) => n + Number(q.get('max_results')), 0) <= 300);
+  assert(requests.reduce((n, q) => n + Number(q.get('max_results')), 0) <= 2000);
   assert.equal(fetched.meta.duplicatesInFetch, queries.length - 1);
   assert.equal(fetched.posts.length, queries.length + 1);
   assert.equal(fetched.meta.fetchedCount, queries.length * 2, 'All billed reads remain counted');

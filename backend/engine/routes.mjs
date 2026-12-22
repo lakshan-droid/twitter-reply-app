@@ -64,6 +64,10 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
   try {
     await ensureSeedData(rootDir);
 
+    if (p.startsWith('/api/engine/brain/')) {
+      const { handleBrainRequest } = await import('./brain/routes.mjs');
+      return handleBrainRequest(req, res, { user, url, readJsonBody, sendJson, rootDir });
+    }
     if (p.startsWith('/api/engine/agent/')) {
       const { handleAgentRequest } = await import('./agent/routes.mjs');
       return handleAgentRequest(req, res, { user, url, readJsonBody, sendJson, rootDir });

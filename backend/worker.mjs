@@ -14,6 +14,7 @@ import { getBudgetStatus } from './engine/budget.mjs';
 import { collectOutcomes, recheckDue } from './engine/learning/collect.mjs';
 import { rescoreRecent } from './engine/learning/scoring.mjs';
 import { runDailyLearning } from './engine/learning/daily.mjs';
+import { tagPosts } from './engine/learning/postTypes.mjs';
 import { pollDueAccounts } from './engine/watcher.mjs';
 import { runNewsCycle } from './engine/news/cycle.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
@@ -71,6 +72,15 @@ const JOBS = [
     run: async () => {
       const n = (await rescoreRecent(6)).length;
       return n > 0 ? `re-scored ${n} recent post(s)` : undefined;
+    },
+  },
+  // Reads each new post's type and topic, so scoring, patterns and the agent understand what it is.
+  {
+    name: 'post-types',
+    everyMs: 60_000,
+    run: async () => {
+      const { tagged } = await tagPosts();
+      return tagged ? `understood ${tagged} post(s)` : undefined;
     },
   },
   { name: 'collect-outcomes', everyMs: 30 * 60_000, run: () => collectOutcomes() },

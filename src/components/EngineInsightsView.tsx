@@ -16,6 +16,7 @@ interface EngineInsightsViewProps {
 
 const DIMENSIONS: Array<{ key: string; label: string }> = [
   { key: 'topic', label: 'Topics' },
+  { key: 'type', label: 'Post types' },
   { key: 'hook', label: 'Hooks' },
   { key: 'format', label: 'Formats' },
   { key: 'hour', label: 'Time of day' },

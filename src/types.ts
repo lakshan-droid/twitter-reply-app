@@ -26,6 +26,7 @@ export type NavPage =
   | 'News Signals'
   | 'Engine Insights'
   | 'Agent'
+  | 'Brain'
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';

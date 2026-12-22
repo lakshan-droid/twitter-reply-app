@@ -3,6 +3,7 @@ import { getDb, getState, parseJson, setState, utcDay } from '../db.mjs';
 import { getSettings } from '../settings.mjs';
 import { aiConfigured, REPLY_MODEL, viaApi, httpError } from '../ai/replies.mjs';
 import { sendAlert } from './notify.mjs';
+import { notesPrompt } from '../brain/notes.mjs';
 
 const DAY = 86_400_000;
 const ago = (now, days) => new Date(now.getTime() - days * DAY).toISOString();
@@ -182,7 +183,7 @@ async function aiSkip(db, rootDir) {
 async function generate(db, rootDir, input, schema, instruction) {
   const skip = await aiSkip(db, rootDir);
   if (skip) return { skip };
-  return viaApi({ model: REPLY_MODEL, rules: `${RULES}\n${instruction}`, voice: 'Short, factual, practical.',
+  return viaApi({ model: REPLY_MODEL, rules: `${RULES}\n${instruction}${await notesPrompt(rootDir)}`, voice: 'Short, factual, practical.',
     user: JSON.stringify(input), schema, db, rootDir, scope: 'agent' });
 }
 

@@ -376,6 +376,37 @@ function schema(d) {
         `ALTER TABLE engine_posts ADD COLUMN agent_run_at TEXT`,
       ],
     },
+    {
+      version: 7,
+      name: 'talk to the brain: post types, team notes, chat',
+      statements: [
+        `ALTER TABLE engine_posts ADD COLUMN post_type TEXT`,
+        `ALTER TABLE engine_posts ADD COLUMN post_about TEXT`,
+        `ALTER TABLE engine_posts ADD COLUMN post_type_at TEXT`,
+        // What Admins taught the brain; used by the agent, reply drafts, the playbook and the chat.
+        `CREATE TABLE IF NOT EXISTS engine_brain_notes (
+          id ${ID},
+          kind TEXT NOT NULL,
+          text TEXT NOT NULL,
+          expires_at TEXT,
+          created_by TEXT NOT NULL DEFAULT '',
+          created_at TEXT NOT NULL DEFAULT ${NOW},
+          updated_at TEXT NOT NULL DEFAULT ${NOW}
+        )`,
+        `CREATE TABLE IF NOT EXISTS engine_brain_messages (
+          id ${ID},
+          user_id TEXT NOT NULL,
+          role TEXT NOT NULL,
+          text TEXT NOT NULL,
+          tools TEXT NOT NULL DEFAULT '[]',
+          proposed_notes TEXT NOT NULL DEFAULT '[]',
+          cost_usd ${REAL} NOT NULL DEFAULT 0,
+          archived ${INT} NOT NULL DEFAULT 0,
+          created_at TEXT NOT NULL DEFAULT ${NOW}
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_brain_messages_user ON engine_brain_messages(user_id, archived, id)`,
+      ],
+    },
   ];
 }
 

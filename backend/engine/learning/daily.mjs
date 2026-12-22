@@ -296,6 +296,7 @@ const DIMENSIONS = {
   topic: (p) => parseJson(p.categories, []),
   hook: (p) => (p.hook ? [p.hook] : []),
   format: (p) => (p.format ? [p.format] : []),
+  type: (p) => (p.post_type ? [p.post_type] : []),
   hour: (p) => [hourBucket(new Date(p.posted_at).getUTCHours())],
   tier: (p) => [followerTier(p.author_followers)],
 };
@@ -356,7 +357,7 @@ function patternsFrom(posts, now) {
 export async function comparePatterns(rootDir = process.cwd(), now = Date.now()) {
   const db = await getDb(rootDir);
   const posts = await db.all(
-    'SELECT categories, hook, format, posted_at, author_followers, is_viral, outcome_engagement FROM engine_posts WHERE is_viral IS NOT NULL AND posted_at >= ? AND posted_at < ?',
+    'SELECT categories, hook, format, post_type, posted_at, author_followers, is_viral, outcome_engagement FROM engine_posts WHERE is_viral IS NOT NULL AND posted_at >= ? AND posted_at < ?',
     new Date(now - 9 * DAY_MS).toISOString(), new Date(now - DAY_MS).toISOString()
   );
   const { result, heat } = patternsFrom(posts, now);
@@ -489,6 +490,12 @@ export async function retrain(rootDir = process.cwd()) {
   const ablated = trainLogistic(without.slice(0, cut));
   // Compare before fitting calibration on this slice, so labels cannot improve its ranking.
   const ablation = { withNew: candMetrics, withoutNew: validationMetrics(ablated, without.slice(cut), threshold) };
+  // Same comparison for post types, once some posts have one.
+  const isType = FEATURE_NAMES.map((n) => n.startsWith('type:'));
+  if (sorted.some((s) => s.x.some((v, i) => isType[i] && v))) {
+    const plain = sorted.map((s) => ({ ...s, x: s.x.map((v, i) => (isType[i] ? 0 : v)) }));
+    ablation.withoutTypes = validationMetrics(trainLogistic(plain.slice(0, cut)), plain.slice(cut), threshold);
+  }
   if (valid.filter((s) => s.y === 1).length >= 10) candidate.calibration = fitIsotonic(scoreWith(candidate, valid));
   const better = candMetrics.auc !== null && (currMetrics.auc === null || candMetrics.auc >= currMetrics.auc - 0.005);
   if (!better) {

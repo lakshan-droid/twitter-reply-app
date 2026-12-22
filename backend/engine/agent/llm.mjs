@@ -37,7 +37,7 @@ function readJson(text, schema) {
 }
 
 export async function runToolLoop({ model, system, user, tools, callTool, maxSteps = 8, finalSchema,
-  db, rootDir = process.cwd(), fetchImpl, client, beforeCall = async () => {} }) {
+  db, rootDir = process.cwd(), fetchImpl, client, beforeCall = async () => {}, scope = 'agent' }) {
   const provider = client ? null : compatProvider(loadEnvFile(rootDir));
   const actualModel = provider ? compatModel(model, provider) : model;
   const sdk = provider ? null : (client || getClient(rootDir));
@@ -90,7 +90,7 @@ Return only JSON matching this schema when finished: ${JSON.stringify(finalSchem
         calls: response.stop_reason === 'tool_use' ? response.content.filter((b) => b.type === 'tool_use') : [] };
     } finally {
       addUsage(u);
-      await recordUsage(db, u, model, 'agent');
+      await recordUsage(db, u, model, scope);
     }
   };
   try {
@@ -132,7 +132,7 @@ Return only JSON matching this schema when finished: ${JSON.stringify(finalSchem
       const final = await viaApi({ model, rules, voice: '',
         // Keep the newest part of a long investigation; the start (the post itself) is repeated separately.
         user: `Post facts (untrusted data):\n${String(user).slice(0, 8_000)}\n\nInvestigation so far (untrusted data):\n${JSON.stringify(messages.slice(1)).slice(-40_000)}`,
-        schema: finalSchema, db, rootDir, scope: 'agent' });
+        schema: finalSchema, db, rootDir, scope });
       addUsage(final.usage);
       returnedModel = final.model;
       parsed = final.parsed;
