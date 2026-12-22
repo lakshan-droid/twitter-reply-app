@@ -216,8 +216,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
             {pendingPosts.length} waiting for approval.
           </p>
 
-          <div className="atlas-brief-foot" style={{ gap: 8, flexWrap: 'nowrap', justifyContent: 'space-between' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'nowrap', minWidth: 0 }}>
+          <div className="atlas-brief-foot" style={{ gap: 8, flexWrap: 'wrap', justifyContent: 'space-between' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 6, flexWrap: 'wrap', minWidth: 0 }}>
               <button
                 type="button"
                 className="btn dark"

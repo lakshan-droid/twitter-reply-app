@@ -56,7 +56,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
           const accountVal = selectedAccounts[post.id] ?? post.replyAccount ?? accounts[0]?.name ?? '@company_official';
 
           return (
-            <div key={post.id} className="kpi-card" style={{ display: 'grid', gridTemplateColumns: '1fr 1.1fr', gap: 18 }}>
+            <div key={post.id} className="kpi-card responsive-split-2">
               <div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
                   <strong>

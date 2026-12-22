@@ -81,14 +81,7 @@ export const RegionalTrendsView: React.FC<RegionalTrendsViewProps> = ({
       </div>
 
       {/* Split Layout: Left = Live Regional Trends List | Right = Top Posts for Regional Trends */}
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(260px, 340px) minmax(0, 1fr)',
-          gap: 16,
-          alignItems: 'start',
-        }}
-      >
+      <div className="responsive-sidebar-split">
         {/* Trending Topics List */}
         <section className="atlas-card" style={{ padding: 16 }} aria-label="Regional trending topics">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>

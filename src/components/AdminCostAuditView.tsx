@@ -573,7 +573,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
             </button>
           </div>
         </div>
-        <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, minmax(0, 1fr))' }}>
+        <div className="kpi-grid responsive-grid-3" style={{ gap: 14 }}>
           <div className="kpi-card coral-featured">
             <div className="kpi-label"><span>Live X Project Spend</span></div>
             <div className="kpi-num">${totalSpend.toFixed(2)}</div>
@@ -732,7 +732,7 @@ export const AdminCostAuditView: React.FC<AdminCostAuditViewProps> = ({
             />
           </label>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: 8, fontSize: 12 }}>
+          <div className="responsive-grid-3" style={{ fontSize: 12 }}>
             <div style={{ background: 'var(--surface-subtle)', padding: 10, borderRadius: 10 }}>
               <div style={{ color: 'var(--muted)' }}>Daily Limit</div>
               <strong>{adminSettings.dailyPostLimit} / day</strong>
