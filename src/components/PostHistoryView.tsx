@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Copy, ExternalLink, Loader2, Search } from 'lucide-react';
 import { PostedItem, PostedPage, TeamMember, TweetPost } from '../types';
 import { activity, isOnX, workKey } from '../utils/engineClient';
+import { formatCompactNumber } from '../utils/replyHelpers';
 import { Avatar, Body, dayLabel, errorText, platformInfo, safeLink } from './FeedParts';
 
 interface PostHistoryViewProps {
@@ -89,6 +90,7 @@ export const PostHistoryView: React.FC<PostHistoryViewProps> = ({ posts, teamMem
                 </div>
                 <Body text={i.text || 'The text was not saved.'} />
                 <div className="ph-original">{i.postKey?.startsWith('note:own-') ? 'New post' : <>Reply to {original ? <a href={original} target="_blank" rel="noreferrer">{i.postLabel || 'the original post'}</a> : i.postLabel}</>}</div>
+                {i.result && <div className="ph-numbers">{i.result.gone ? 'No longer on X' : <><b>{formatCompactNumber(i.result.views ?? 0)}</b> views · <b>{formatCompactNumber(i.result.likes ?? 0)}</b> likes · <b>{formatCompactNumber(i.result.replies ?? 0)}</b> replies</>}</div>}
                 <div className="ph-foot">
                   <span>{writer && <>Written by <b>{writer}</b></>}{approver && <> · Approved by <b>{approver}</b></>}</span>
                   <button type="button" className="fx-icon" aria-label="Copy the text" title="Copy the text" onClick={() => navigator.clipboard?.writeText(i.text).then(() => onNotify('Copied'), () => onNotify('Could not copy'))}><Copy size={15} /></button>

@@ -1,8 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
-import { timeAgoLabel } from '../utils/postTime';
-import { Brain, Flame, RefreshCw, Star, TrendingDown, TrendingUp } from 'lucide-react';
+import { AlertTriangle, Brain, Check, GraduationCap, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
 import { TweetPost } from '../types';
+import { liveAgeMin, timeAgoLabel } from '../utils/postTime';
 import { EngineInsights, learning, LearningDay, PatternRow } from '../utils/engineClient';
+import { errorText } from './FeedParts';
+import { OurResultsCard } from './OurResultsCard';
+import { Bars, count, dayName, Fold, Meter, pct, plural, StatusCard } from './EngineParts';
 
 interface EngineInsightsViewProps {
   posts: TweetPost[];
@@ -14,73 +17,94 @@ interface EngineInsightsViewProps {
   onLearned: () => void;
 }
 
-const DIMENSIONS: Array<{ key: string; label: string }> = [
-  { key: 'topic', label: 'Topics' },
-  { key: 'type', label: 'Post types' },
-  { key: 'hook', label: 'Hooks' },
-  { key: 'format', label: 'Formats' },
-  { key: 'hour', label: 'Time of day' },
-  { key: 'tier', label: 'Account size' },
+const DIMENSIONS: Array<{ key: string; label: string; one: string }> = [
+  { key: 'topic', label: 'Topics', one: 'Topic' },
+  { key: 'type', label: 'Post types', one: 'Post type' },
+  { key: 'hook', label: 'Openings', one: 'Opening' },
+  { key: 'format', label: 'Formats', one: 'Format' },
+  { key: 'hour', label: 'Time of day', one: 'Time of day' },
+  { key: 'tier', label: 'Account size', one: 'Followers' },
 ];
 
-const pct = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${Math.round(v * 100)}%`);
+const TYPE_NAMES: Record<string, string> = { Launch: 'Launch posts', News: 'News posts', Opinion: 'Opinions', Question: 'Questions', Tutorial: 'Tutorials', Data: 'Posts that share data', Story: 'Stories', Humor: 'Jokes', Promo: 'Promotions' };
+const HOOK_NAMES: Record<string, string> = { 'Breaking / launch': 'breaking news', 'I built...': '“I built…”', Question: 'a question', 'Number / stat': 'a number', Contrarian: 'an unpopular opinion', Prediction: 'a prediction', 'Humor / meme': 'a joke' };
+const FORMAT_NAMES: Record<string, string> = { 'Video/GIF': 'Posts with a video', Image: 'Posts with one image', 'Multi-image': 'Posts with several images', 'Quote tweet': 'Quote posts', 'Long post': 'Long posts', 'Text only': 'Text-only posts' };
 
-/** Small two-line chart: ranking accuracy (AUC) and early-catch rate per day. */
-const LearningCurveChart: React.FC<{ days: LearningDay[] }> = ({ days }) => {
-  const points = days.filter((d) => (d.accuracy?.n ?? 0) > 0);
-  if (points.length < 2) {
-    return (
-      <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '28px 0', textAlign: 'center' }}>
-        The learning curve appears after two days of graded predictions.
-        {points.length === 1 && ' One day recorded so far.'}
-      </div>
-    );
+/** A pattern as words anyone can read. Null when it says nothing useful ("Other", "Unknown"). */
+function sayPattern(dimension: string, value: string): string | null {
+  if (dimension === 'topic') return `Posts about ${value}`;
+  if (dimension === 'type') return TYPE_NAMES[value] ?? null;
+  if (dimension === 'hook') return HOOK_NAMES[value] ? `Posts that open with ${HOOK_NAMES[value]}` : null;
+  if (dimension === 'format') return FORMAT_NAMES[value] ?? null;
+  if (dimension === 'hour') return `Posts made ${value}`;
+  if (dimension === 'tier') return value === 'Unknown' ? null : `Accounts with ${value} followers`;
+  return null;
+}
+
+interface Finding { text: string; n: number; viral: number; lift: number }
+
+/** What did clearly better or worse than average over the 8 days compared. Small groups are pulled towards the average. */
+function findings(dimensions: Record<string, PatternRow[]> | undefined): { more: Finding[]; less: Finding[] } {
+  const sum = (rows: PatternRow[], get: (r: PatternRow) => number) => rows.reduce((t, r) => t + get(r), 0);
+  // Every post has exactly one format, so this dimension adds up to all posts.
+  const all = dimensions?.format ?? [];
+  const total = sum(all, (r) => r.latest.n + r.previous.n);
+  const average = total ? sum(all, (r) => r.latest.viral + r.previous.viral) / total : 0;
+  if (!average) return { more: [], less: [] };
+  const list: Finding[] = [];
+  for (const { key } of DIMENSIONS) {
+    for (const r of dimensions?.[key] ?? []) {
+      const text = sayPattern(key, r.value);
+      const n = r.latest.n + r.previous.n;
+      const viral = r.latest.viral + r.previous.viral;
+      if (text && n >= 8) list.push({ text, n, viral, lift: (viral + 5 * average) / (n + 5) / average });
+    }
   }
-  const W = 560;
-  const H = 170;
-  const pad = { l: 34, r: 10, t: 10, b: 24 };
-  const x = (i: number) => pad.l + (i * (W - pad.l - pad.r)) / Math.max(1, points.length - 1);
-  const y = (v: number) => pad.t + (1 - v) * (H - pad.t - pad.b);
-  const line = (get: (d: LearningDay) => number | null | undefined) =>
-    points
-      .map((d, i) => ({ i, v: get(d) }))
-      .filter((p) => p.v !== null && p.v !== undefined)
-      .map((p, k) => `${k === 0 ? 'M' : 'L'}${x(p.i).toFixed(1)},${y(p.v as number).toFixed(1)}`)
-      .join(' ');
+  return {
+    more: list.filter((f) => f.lift >= 1.3).sort((a, b) => b.lift - a.lift).slice(0, 5),
+    less: list.filter((f) => f.lift <= 0.7).sort((a, b) => a.lift - b.lift).slice(0, 3),
+  };
+}
+
+const caught = (d: LearningDay) => d.accuracy?.earlyCatchRate ?? null;
+
+/** One line: the share of viral posts flagged within 30 minutes, by day. */
+const CatchChart: React.FC<{ days: LearningDay[] }> = ({ days }) => {
+  const [at, setAt] = useState<number | null>(null);
+  const time = (d: LearningDay) => Date.parse(`${d.day}T00:00:00Z`);
+  const start = time(days[0]);
+  const span = Math.max(1, time(days[days.length - 1]) - start);
+  const x = (d: LearningDay) => ((time(d) - start) / span) * 100;
+  const y = (d: LearningDay) => 100 - (caught(d) ?? 0) * 100;
+  const shown = days[at ?? days.length - 1];
+  const move = (e: React.PointerEvent<HTMLDivElement>) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    const pos = ((e.clientX - box.left) / box.width) * 100;
+    setAt(days.reduce((best, d, i) => (Math.abs(x(d) - pos) < Math.abs(x(days[best]) - pos) ? i : best), 0));
+  };
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} width="100%" role="img" aria-label="Learning curve: accuracy by day">
-      {[0, 0.25, 0.5, 0.75, 1].map((g) => (
-        <g key={g}>
-          <line x1={pad.l} x2={W - pad.r} y1={y(g)} y2={y(g)} stroke="var(--line, rgba(127,127,127,0.18))" strokeWidth={1} />
-          <text x={pad.l - 6} y={y(g) + 4} fontSize={10} textAnchor="end" fill="var(--muted)">
-            {Math.round(g * 100)}%
-          </text>
-        </g>
-      ))}
-      <path d={line((d) => d.accuracy.auc)} fill="none" stroke="var(--ink)" strokeWidth={2} />
-      <path d={line((d) => d.accuracy.earlyCatchRate)} fill="none" stroke="var(--coral)" strokeWidth={2} strokeDasharray="5 4" />
-      {points.map((d, i) =>
-        i === 0 || i === points.length - 1 || i % Math.ceil(points.length / 6) === 0 ? (
-          <text key={d.day} x={x(i)} y={H - 6} fontSize={10} textAnchor="middle" fill="var(--muted)">
-            {d.day.slice(5)}
-          </text>
-        ) : null
-      )}
-    </svg>
+    <div className="en-chart">
+      <div className="en-axis" aria-hidden="true"><span>100%</span><span>50%</span><span>0%</span></div>
+      <div className="en-plot" role="img" aria-label={`Viral posts caught early, from ${pct(caught(days[0]))} on ${dayName(days[0].day)} to ${pct(caught(days[days.length - 1]))} on ${dayName(days[days.length - 1].day)}`}
+        onPointerMove={move} onPointerDown={move} onPointerLeave={() => setAt(null)}>
+        <svg viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+          {[0, 50, 100].map((g) => <line key={g} x1="0" x2="100" y1={g} y2={g} />)}
+          <polyline points={days.map((d) => `${x(d)},${y(d)}`).join(' ')} />
+        </svg>
+        {at !== null && <i className="en-cross" style={{ left: `${x(shown)}%` }} />}
+        <i className="en-dot" style={{ left: `${x(shown)}%`, top: `${y(shown)}%` }} />
+        <span className="en-tip" style={{ left: `${x(shown)}%`, top: `${y(shown)}%`, transform: `translate(${x(shown) > 70 ? '-100%' : x(shown) < 30 ? '0' : '-50%'}, ${y(shown) < 35 ? '14px' : 'calc(-100% - 12px)'})` }}>
+          <b>{pct(caught(shown))}</b> {dayName(shown.day)}
+        </span>
+      </div>
+      <div className="en-days" aria-hidden="true"><span>{dayName(days[0].day)}</span><span>{dayName(days[days.length - 1].day)}</span></div>
+    </div>
   );
 };
 
-export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
-  posts,
-  isAdmin,
-  viralThreshold,
-  onOpenPost,
-  onSaveThreshold,
-  onNotify,
-  onLearned,
-}) => {
+export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, isAdmin, viralThreshold, onOpenPost, onSaveThreshold, onNotify, onLearned }) => {
   const [data, setData] = useState<EngineInsights | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
   const [dimension, setDimension] = useState('topic');
   const [threshold, setThreshold] = useState(Math.round(viralThreshold * 100));
@@ -88,343 +112,193 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({
   useEffect(() => setThreshold(Math.round(viralThreshold * 100)), [viralThreshold]);
 
   const load = useCallback(async () => {
-    setLoading(true);
     try {
       setData(await learning.insights());
+      setError('');
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Could not load insights');
-    } finally {
-      setLoading(false);
+      setError(errorText(err));
     }
-  }, [onNotify]);
+  }, []);
+  useEffect(() => { void load(); }, [load]);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const radar = useMemo(
-    () =>
-      posts
-        .filter((p) => p.ageMin <= 180 && p.status !== 'Replied' && p.viralChance !== null && p.viralChance !== undefined)
-        .sort((a, b) => (b.viralChance ?? 0) - (a.viralChance ?? 0))
-        .slice(0, 8),
+  const hot = useMemo(
+    () => posts
+      .filter((p) => liveAgeMin(p) <= 180 && p.status !== 'Replied' && p.viralChance != null)
+      .sort((a, b) => (b.viralChance ?? 0) - (a.viralChance ?? 0))
+      .slice(0, 5),
     [posts]
   );
+  const found = useMemo(() => findings(data?.latest?.patterns?.dimensions), [data]);
 
   const runNow = async () => {
     setRunning(true);
     try {
       const res = await learning.runNow();
       setData(res.insights);
-      onNotify('Daily learning finished');
+      onNotify('The engine finished learning');
       onLearned();
     } catch (err) {
-      onNotify(err instanceof Error ? err.message : 'Learning run failed');
+      onNotify(errorText(err));
     } finally {
       setRunning(false);
     }
   };
+  const saveThreshold = () => { if (threshold !== Math.round(viralThreshold * 100)) onSaveThreshold(threshold / 100); };
 
-  const model = data?.model;
-  const ablation = model?.metrics.ablation as {
-    withNew?: { auc?: number | null; earlyCatchRate?: number | null };
-    withoutNew?: { auc?: number | null; earlyCatchRate?: number | null };
-  } | undefined;
-  const learned = model && model.kind !== 'heuristic';
-  const latestAcc = data?.learningCurve.length ? data.learningCurve[data.learningCurve.length - 1].accuracy : null;
-  const rows: PatternRow[] = data?.latest?.patterns?.dimensions?.[dimension] || [];
-  const progress = data ? Math.min(100, Math.round(((data.totals.labelled || 0) / data.minSamples) * 100)) : 0;
+  if (!data) {
+    return error
+      ? <StatusCard tone="warn" icon={<AlertTriangle size={20} />} title="Could not load what the engine learned" action={<button type="button" className="fx-pill" onClick={() => void load()}>Try again</button>}><p>{error}</p></StatusCard>
+      : <p className="en-loading" role="status">Loading what the engine learned…</p>;
+  }
+
+  const { model, totals } = data;
+  const learned = model.kind !== 'heuristic';
+  const measured = data.learningCurve.filter((d) => caught(d) !== null);
+  const now = measured[measured.length - 1];
+  const first = measured[0];
+  const rate = now ? caught(now) : null;
+  const minutes = now?.accuracy.medianMinutesToAlert;
+  const change = measured.length > 1 ? Math.round(((rate ?? 0) - (caught(first) ?? 0)) * 100) : 0;
+  const stale = data.lastRun && Date.now() - Date.parse(data.lastRun.at) > 36 * 3_600_000;
+  const rows = data.latest?.patterns?.dimensions?.[dimension] ?? [];
+  // One lucky post is not a pattern, so accounts need a few results first.
+  const accounts = (data.latest?.accounts ?? []).filter((a) => a.labeledPosts >= 5);
+  const ablation = model.metrics.ablation as Record<'withNew' | 'withoutNew', { auc?: number | null; earlyCatchRate?: number | null } | undefined> | undefined;
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-      {/* Status */}
-      <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(190px, 1fr))' }}>
-        <div className="kpi-card coral-featured">
-          <div className="kpi-label">
-            <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-              <Brain size={14} /> Model in use
-            </span>
-          </div>
-          <div className="kpi-num" style={{ fontSize: 22 }}>
-            {learned ? `Learned #${model?.id}` : 'Starting model'}
-          </div>
-          <div className="kpi-trend">
-            {learned
-              ? `${model?.samples.toLocaleString()} examples · ${model?.positives} viral`
-              : `Learns from our data after ${data?.minSamples ?? 150} labelled posts (${progress}%)`}
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><span>Posts learned from</span></div>
-          <div className="kpi-num">{(data?.totals.labelled ?? 0).toLocaleString()}</div>
-          <div className="kpi-trend">
-            {(data?.totals.viral ?? 0).toLocaleString()} went viral · {(data?.totals.snapshots ?? 0).toLocaleString()} snapshots
-          </div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><span>Ranking accuracy (latest day)</span></div>
-          <div className="kpi-num">{latestAcc?.auc !== undefined && latestAcc?.auc !== null ? latestAcc.auc.toFixed(2) : '—'}</div>
-          <div className="kpi-trend">0.5 = guessing · 1.0 = perfect</div>
-        </div>
-        <div className="kpi-card">
-          <div className="kpi-label"><span>Viral posts caught within 30 min</span></div>
-          <div className="kpi-num">{pct(latestAcc?.earlyCatchRate)}</div>
-          <div className="kpi-trend">
-            {latestAcc?.medianMinutesToAlert !== null && latestAcc?.medianMinutesToAlert !== undefined
-              ? `median alert ${latestAcc.medianMinutesToAlert} min after posting`
-              : 'measured once outcomes are known'}
-          </div>
-        </div>
-      </div>
-
-      {ablation && (
-        <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)' }}>
-          New signals (spike + Hawkes): ranking accuracy {ablation.withNew?.auc?.toFixed(3) ?? '—'} with vs {ablation.withoutNew?.auc?.toFixed(3) ?? '—'} without
-          {(ablation.withNew?.earlyCatchRate != null || ablation.withoutNew?.earlyCatchRate != null) && (
-            <>; caught within 30 min: {pct(ablation.withNew?.earlyCatchRate)} with vs {pct(ablation.withoutNew?.earlyCatchRate)} without</>
-          )}
-        </div>
+    <div className="en-page">
+      {learned ? (
+        <StatusCard tone={stale ? 'warn' : 'good'} icon={stale ? <AlertTriangle size={20} /> : <Check size={20} />}
+          title={rate !== null ? `It spotted ${pct(rate)} of viral posts in their first 30 minutes` : 'It has learned from our own posts'}>
+          <p>
+            {now ? `Measured on ${dayName(now.day)}${minutes != null ? `. It usually noticed ${Math.round(minutes)} minutes after posting` : ''}. ` : 'It needs a few more results before it can measure itself. '}
+            {Math.abs(change) >= 3 && `That is ${Math.abs(change)} points ${change > 0 ? 'better' : 'worse'} than on ${dayName(first.day)}.`}
+          </p>
+          {stale && <p><b>It has not learned since {new Date(data.lastRun!.at).toLocaleDateString()}.</b> Check that the background worker is running.</p>}
+        </StatusCard>
+      ) : (
+        <StatusCard tone="wait" icon={<GraduationCap size={20} />} title="Still collecting posts to learn from">
+          <p>For now it scores posts with general rules. It switches to what works for us after {data.minSamples} posts with a known result, {data.minPositives} of them viral. A result is known about a day after a post goes out.</p>
+          <Meter value={totals.labelled} max={data.minSamples} label="Posts with a known result">{count(totals.labelled)} of {data.minSamples} posts, {count(totals.viral)} viral so far</Meter>
+        </StatusCard>
       )}
 
-      <div className="bento-2col" style={{ minWidth: 0 }}>
-        {/* Radar */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, overflow: 'hidden' }}>
-          <strong style={{ fontSize: 14.5, display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            <Flame size={15} style={{ color: 'var(--coral)' }} /> About to go viral (last 3 hours)
-          </strong>
-          {radar.length === 0 && (
-            <div style={{ fontSize: 12.5, color: 'var(--muted)', padding: '12px 0' }}>
-              No recent posts scored yet. Fetch live posts or start the worker.
-            </div>
-          )}
-          {radar.map((p) => {
-            const hot = (p.viralChance ?? 0) >= viralThreshold;
+      <dl className="en-facts">
+        <div><dd>{count(totals.posts)}</dd><dt>posts read</dt></div>
+        <div><dd>{count(totals.labelled)}</dd><dt>with a known result</dt></div>
+        <div><dd>{count(totals.viral)}</dd><dt>went viral</dt></div>
+      </dl>
+
+      <OurResultsCard isAdmin={isAdmin} onNotify={onNotify} />
+
+      <div className="en-two">
+        <div>
+        <section className="en-card">
+          <h3>Likely to go viral now</h3>
+          <p className="en-sub">Posts from the last 3 hours, best chance first.</p>
+          {hot.length === 0 && <p className="en-empty">Nothing promising in the last 3 hours.</p>}
+          {hot.map((p) => {
+            const why = (p.scoreReasons ?? []).filter((r) => r.impact > 0).slice(0, 2).map((r) => r.label).join(', ');
             return (
-              <button
-                key={p.id}
-                type="button"
-                className="ai-chip"
-                style={{
-                  textAlign: 'left',
-                  display: 'flex',
-                  gap: 10,
-                  alignItems: 'flex-start',
-                  width: '100%',
-                  maxWidth: '100%',
-                  minWidth: 0,
-                  overflow: 'hidden',
-                }}
-                onClick={() => onOpenPost(p.id)}
-              >
-                <span style={{ minWidth: 44, fontWeight: 800, color: hot ? 'var(--coral)' : 'var(--ink-secondary)' }}>
-                  {Math.round((p.viralChance ?? 0) * 100)}%
-                </span>
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <strong>
-                    {p.starred && <Star size={11} fill="currentColor" style={{ color: 'var(--coral)', marginRight: 4 }} />}
-                    {p.authorName}
-                  </strong>{' '}
-                  <span style={{ color: 'var(--muted)' }}>
-                    {p.handle} · {timeAgoLabel(p)}
-                  </span>
-                  <span
-                    style={{
-                      display: '-webkit-box',
-                      WebkitLineClamp: 2,
-                      WebkitBoxOrient: 'vertical',
-                      overflow: 'hidden',
-                      fontSize: 11.5,
-                      color: 'var(--muted)',
-                      whiteSpace: 'normal',
-                      overflowWrap: 'anywhere',
-                    }}
-                  >
-                    {p.text}
-                  </span>
-                  {p.scoreReasons && p.scoreReasons.length > 0 && (
-                    <span style={{ display: 'block', fontSize: 11, color: 'var(--ink-secondary)', marginTop: 2 }}>
-                      {p.scoreReasons
-                        .filter((r) => r.impact > 0)
-                        .slice(0, 3)
-                        .map((r) => r.label)
-                        .join(' · ')}
-                    </span>
-                  )}
+              <button key={p.id} type="button" className="en-hot" onClick={() => onOpenPost(p.id)}>
+                <span className={(p.viralChance ?? 0) >= viralThreshold ? 'high' : ''}><b>{pct(p.viralChance)}</b>chance</span>
+                <span>
+                  <strong>{p.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}{p.authorName}<small>{timeAgoLabel(p)}</small></strong>
+                  <span className="en-clip">{p.text}</span>
+                  {why && <small>{why}</small>}
                 </span>
               </button>
             );
           })}
+        </section>
+        <section className="en-card">
+          <h3>Is it getting better?</h3>
+          <p className="en-sub">Viral posts it flagged within 30 minutes, day by day.</p>
+          {measured.length > 1 ? <CatchChart days={measured} /> : <p className="en-empty">The chart starts after two days of results.</p>}
+        </section>
         </div>
-
-        {/* Learning curve */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 8, minWidth: 0, overflow: 'hidden' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-            <strong style={{ fontSize: 14.5 }}>Learning curve</strong>
-            <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => void load()} disabled={loading}>
-              <RefreshCw size={12} className={loading ? 'spin-icon' : ''} /> Refresh
-            </button>
-          </div>
-          <LearningCurveChart days={data?.learningCurve || []} />
-          <div style={{ display: 'flex', gap: 14, fontSize: 11.5, color: 'var(--muted)' }}>
-            <span><span style={{ display: 'inline-block', width: 14, borderTop: '2px solid var(--ink)', verticalAlign: 'middle', marginRight: 5 }} />Ranking accuracy</span>
-            <span><span style={{ display: 'inline-block', width: 14, borderTop: '2px dashed var(--coral)', verticalAlign: 'middle', marginRight: 5 }} />Caught within 30 min</span>
-          </div>
-          {data?.latest?.summary && (
-            <p style={{ margin: 0, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.5 }}>
-              <strong>{data.latest.day}:</strong> {data.latest.summary}
-            </p>
-          )}
+        <div>
+        <section className="en-card">
+          <h3>What works right now</h3>
+          <p className="en-sub">Compared with an average post, over the last 8 days of results.</p>
+          {found.more.length + found.less.length === 0 && <p className="en-empty">No clear winners yet. This fills in as more posts get a result.</p>}
+          {found.more.length > 0 && <ul className="en-findings good">{found.more.map((f) => (
+            <li key={f.text}><ThumbsUp size={15} aria-label="Does well" /><span>{f.text}<small>{f.viral} of {f.n} went viral</small></span><b>{f.lift.toFixed(1)}×</b></li>
+          ))}</ul>}
+          {found.less.length > 0 && <>
+            <h4>Usually not worth it</h4>
+            <ul className="en-findings">{found.less.map((f) => (
+              <li key={f.text}><ThumbsDown size={15} aria-label="Does badly" /><span>{f.text}<small>{f.viral} of {f.n} went viral</small></span><b>{f.lift.toFixed(1)}×</b></li>
+            ))}</ul>
+          </>}
+        </section>
+        <section className="en-card">
+          <h3>Accounts that go viral most</h3>
+          <p className="en-sub">Good ones to star and reply to early.</p>
+          {accounts.length === 0
+            ? <p className="en-empty">This fills in once posts have results.</p>
+            : <Bars rows={accounts.slice(0, 6).map((a) => ({ key: a.handle, value: a.viralHits / a.labeledPosts, note: `${a.viralHits} of ${plural(a.labeledPosts, 'post')}`, name: <>{a.starred && <Star size={12} fill="currentColor" aria-label="Starred" />}{a.name || a.handle}</> }))} />}
+        </section>
         </div>
       </div>
 
-      {/* Patterns */}
-      <div className="feed-card-shell" style={{ minWidth: 0, overflow: 'hidden' }}>
-        <div className="feed-tabs-bar" style={{ padding: '10px 16px', flexWrap: 'wrap', gap: 8 }}>
-          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-            <strong style={{ fontSize: 14, marginRight: 6 }}>Latest day vs the 7 days before</strong>
-            {DIMENSIONS.map((d) => (
-              <button
-                key={d.key}
-                type="button"
-                className={`btn ${dimension === d.key ? 'dark' : ''}`}
-                style={{ padding: '5px 11px', fontSize: 12 }}
-                onClick={() => setDimension(d.key)}
-              >
-                {d.label}
-              </button>
-            ))}
+      <Fold title="How it learns" hint="The daily routine">
+        <ol className="en-steps">
+          <li><b>Scores</b> every post when it first sees it, then again as the post grows.</li>
+          <li><b>Checks</b> about a day later whether the post really went viral for that account.</li>
+          <li><b>Compares</b> its guesses with what happened, every night.</li>
+          <li><b>Learns</b> from the difference. A new version is only used if it beats the old one.</li>
+        </ol>
+      </Fold>
+
+      {isAdmin && (
+        <Fold title="Settings" hint="Admins only">
+          <label className="en-range" htmlFor="viral-threshold">
+            <span>Call a post “likely viral” from <b>{threshold}%</b></span>
+            <input id="viral-threshold" type="range" min={5} max={95} step={5} value={threshold} onChange={(e) => setThreshold(Number(e.target.value))}
+              onMouseUp={saveThreshold} onKeyUp={saveThreshold} onTouchEnd={saveThreshold} />
+            <small><span>More alerts, more false alarms</span><span>Fewer, surer alerts</span></small>
+          </label>
+          <div className="en-row">
+            <span>{data.lastRun ? `Last learned ${new Date(data.lastRun.at).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}.` : 'It has not learned yet.'} It runs every night on its own.</span>
+            <button type="button" className="fx-pill" onClick={() => void runNow()} disabled={running}><Brain size={15} /> {running ? 'Learning…' : 'Learn now'}</button>
           </div>
-          <span style={{ fontSize: 12, color: 'var(--muted)' }}>
-            {data?.latest?.patterns?.latestCount ?? 0} posts vs {data?.latest?.patterns?.previousCount ?? 0}
-          </span>
+        </Fold>
+      )}
+
+      <Fold title="All the numbers" hint="For anyone who wants the detail">
+        <div className="en-detail-head">
+          <h4>Latest day against the 7 days before ({count(data.latest?.patterns?.latestCount)} and {count(data.latest?.patterns?.previousCount)} posts)</h4>
+          <select aria-label="Compare by" value={dimension} onChange={(e) => setDimension(e.target.value)}>{DIMENSIONS.map((d) => <option key={d.key} value={d.key}>{d.label}</option>)}</select>
         </div>
-        <div className="table-wrapper" tabIndex={0} role="region" aria-label="Pattern comparison">
-          <table className="data-table">
-            <thead>
-              <tr>
-                <th>{DIMENSIONS.find((d) => d.key === dimension)?.label.replace(/s$/, '')}</th>
-                <th>Posts (latest)</th>
-                <th>Went viral</th>
-                <th>Viral rate (latest)</th>
-                <th>Viral rate (7 days before)</th>
-                <th title="How much more often than average (1.0 = average)">Lift</th>
-                <th>Trend</th>
-              </tr>
-            </thead>
+        <div className="en-table" tabIndex={0} role="region" aria-label="Pattern comparison">
+          <table>
+            <thead><tr><th>{DIMENSIONS.find((d) => d.key === dimension)?.one}</th><th>Posts</th><th>Viral</th><th>Latest rate</th><th>Rate before</th><th>Against average</th><th>Trend</th></tr></thead>
             <tbody>
-              {rows.length === 0 && (
-                <tr>
-                  <td colSpan={7} style={{ color: 'var(--muted)', textAlign: 'center', padding: 22 }}>
-                    Patterns appear after the first daily learning run with labelled posts.
-                  </td>
-                </tr>
-              )}
+              {rows.length === 0 && <tr><td colSpan={7}>Nothing to compare yet.</td></tr>}
               {rows.map((r) => (
-                <tr key={r.value}>
-                  <td><strong>{r.value}</strong></td>
-                  <td>{r.latest.n}</td>
-                  <td>{r.latest.viral}</td>
-                  <td>{pct(r.latest.rate)}</td>
-                  <td style={{ color: 'var(--muted)' }}>{r.previous.n ? pct(r.previous.rate) : '—'}</td>
-                  <td>{r.lift !== null ? `${r.lift.toFixed(2)}×` : '—'}</td>
-                  <td>
-                    {r.change > 0.3 ? (
-                      <span style={{ color: 'var(--coral)', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <TrendingUp size={13} /> Rising
-                      </span>
-                    ) : r.change < -0.3 ? (
-                      <span style={{ color: 'var(--muted)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
-                        <TrendingDown size={13} /> Cooling
-                      </span>
-                    ) : (
-                      <span style={{ color: 'var(--muted)' }}>Steady</span>
-                    )}
-                  </td>
-                </tr>
+                <tr key={r.value}><td>{r.value}</td><td>{r.latest.n}</td><td>{r.latest.viral}</td><td>{r.latest.n ? pct(r.latest.rate) : '—'}</td><td>{r.previous.n ? pct(r.previous.rate) : '—'}</td>
+                  <td>{r.lift !== null ? `${r.lift.toFixed(2)}×` : '—'}</td><td>{r.change > 0.3 ? '↑ Rising' : r.change < -0.3 ? '↓ Cooling' : 'Steady'}</td></tr>
               ))}
             </tbody>
           </table>
         </div>
-      </div>
-
-      <div className="bento-2col" style={{ minWidth: 0 }}>
-        {/* Accounts */}
-        <div className="kpi-card" style={{ minWidth: 0, overflow: 'hidden' }}>
-          <strong style={{ fontSize: 14.5 }}>Accounts that go viral most often</strong>
-          <div className="table-wrapper" style={{ marginTop: 8 }}>
-            <table className="data-table">
-              <thead>
-                <tr>
-                  <th>Account</th>
-                  <th>Posts</th>
-                  <th>Viral</th>
-                  <th>Hit rate</th>
-                </tr>
-              </thead>
-              <tbody>
-                {(data?.latest?.accounts || []).length === 0 && (
-                  <tr>
-                    <td colSpan={4} style={{ color: 'var(--muted)', textAlign: 'center', padding: 18 }}>
-                      Appears once posts have outcomes.
-                    </td>
-                  </tr>
-                )}
-                {(data?.latest?.accounts || []).map((a) => (
-                  <tr key={a.handle}>
-                    <td>
-                      {a.starred && <Star size={11} fill="currentColor" style={{ color: 'var(--coral)', marginRight: 4 }} />}
-                      <strong>{a.name}</strong> <span style={{ color: 'var(--muted)' }}>{a.handle}</span>
-                    </td>
-                    <td>{a.labeledPosts}</td>
-                    <td>{a.viralHits}</td>
-                    <td>{pct(a.hitRate)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
+        <h4>Its own marks, by day</h4>
+        <div className="en-table" tabIndex={0} role="region" aria-label="Marks by day">
+          <table>
+            <thead><tr><th>Day</th><th>Guesses checked</th><th>Caught in 30 min</th><th title="0.5 is guessing, 1.0 is perfect">Ranking score</th><th>Flagged posts that went viral</th></tr></thead>
+            <tbody>
+              {data.learningCurve.length === 0 && <tr><td colSpan={5}>No days yet.</td></tr>}
+              {data.learningCurve.slice(-14).reverse().map((d) => <tr key={d.day}><td>{dayName(d.day)}</td><td>{d.accuracy?.n ?? 0}</td><td>{pct(caught(d))}</td><td>{d.accuracy?.auc?.toFixed(2) ?? '—'}</td><td>{pct(d.accuracy?.precisionAtThreshold)}</td></tr>)}
+            </tbody>
+          </table>
         </div>
-
-        {/* Controls */}
-        <div className="kpi-card" style={{ display: 'flex', flexDirection: 'column', gap: 12, minWidth: 0, overflow: 'hidden' }}>
-          <strong style={{ fontSize: 14.5 }}>How the engine works</strong>
-          <ul style={{ margin: 0, paddingLeft: 18, fontSize: 12.5, color: 'var(--ink-secondary)', lineHeight: 1.6 }}>
-            <li>Every post is scored the moment it is seen, and again at 5, 15, 30, 60 and 120 minutes (starred posts always; others while they look promising).</li>
-            <li>About 24 hours later it checks whether each post really went viral, compared with that account’s usual numbers.</li>
-            <li>Every night it grades its own predictions, compares the day with the week before, and retrains. A new model is only used if it beats the current one.</li>
-          </ul>
-          {isAdmin && (
-            <>
-              <label style={{ fontSize: 12, fontWeight: 650 }} htmlFor="viral-threshold">
-                Flag as “likely viral” from {threshold}%
-              </label>
-              <input
-                id="viral-threshold"
-                type="range"
-                min={5}
-                max={95}
-                step={5}
-                value={threshold}
-                onChange={(e) => setThreshold(Number(e.target.value))}
-                onMouseUp={() => threshold !== Math.round(viralThreshold * 100) && onSaveThreshold(threshold / 100)}
-                onKeyUp={() => threshold !== Math.round(viralThreshold * 100) && onSaveThreshold(threshold / 100)}
-                onTouchEnd={() => threshold !== Math.round(viralThreshold * 100) && onSaveThreshold(threshold / 100)}
-              />
-              <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                Lower = more alerts and earlier, more false alarms. Higher = fewer, surer alerts.
-              </span>
-              <button type="button" className="btn dark" onClick={() => void runNow()} disabled={running}>
-                <Brain size={14} /> {running ? 'Learning…' : 'Run daily learning now'}
-              </button>
-            </>
-          )}
-          {data?.lastRun && (
-            <span style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-              Last run {new Date(data.lastRun.at).toLocaleString()} ({data.lastRun.ms} ms)
-            </span>
-          )}
-        </div>
-      </div>
+        <p className="en-sub">
+          The ranking score runs from 0.5 (guessing) to 1.0 (perfect). {learned ? `Version ${model.id} learned from ${count(model.samples)} examples, ${count(model.positives)} of them viral.` : 'No version of our own yet.'} {plural(totals.snapshots, 'growth check')} stored.
+          {ablation && ` Ranking score with the newest signals ${ablation.withNew?.auc?.toFixed(3) ?? '—'}, without them ${ablation.withoutNew?.auc?.toFixed(3) ?? '—'}. Caught early: ${pct(ablation.withNew?.earlyCatchRate)} with, ${pct(ablation.withoutNew?.earlyCatchRate)} without.`}
+        </p>
+        {data.latest?.summary && <p className="en-sub"><b>Report of {dayName(data.latest.day)}:</b> {data.latest.summary}</p>}
+      </Fold>
     </div>
   );
 };

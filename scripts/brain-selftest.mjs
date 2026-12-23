@@ -123,7 +123,7 @@ try {
       return json({ priority: 2, decision: 'reply', reason: 'Matches the focus' });
     }
     deepSeen = true;
-    return json({ priority: 1, decision: 'watch', whyNow: 'Early', angle: 'Memory', drafts: ['x', 'y', 'z'].map((text) => ({ style: 'Insight', text, reason: 'r' })) });
+    return json({ priority: 1, decision: 'watch', whyNow: 'Early', angle: 'Memory', account: 'HeyOpenAI', accountReason: 'Product topic', drafts: ['x', 'y', 'z'].map((text) => ({ style: 'Insight', text, reason: 'r' })) });
   };
   assert.equal(await runAgentCycle(root), 'handled 1 agent event(s)');
   assert(deepSeen);

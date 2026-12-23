@@ -4,6 +4,7 @@ import { ConnectedSites, EngineSettings, SiteAccount } from '../types';
 import { engine, sites as siteApi } from '../utils/engineClient';
 import { connectXTokens, disconnectXAccount, labelXAccount, startXOAuth2Flow, XAccountStatus } from '../utils/xApiClient';
 import { Avatar, errorText, platformInfo, Tag } from './FeedParts';
+import { PersonasCard } from './PersonasCard';
 
 const SITES = ['instagram', 'linkedin', 'reddit', 'tiktok', 'youtube', 'quora', 'bluesky', 'hackernews', 'producthunt'];
 
@@ -118,6 +119,8 @@ export const AccountsPanel: React.FC<AccountsPanelProps> = ({ isAdmin, linked, o
           </>
         )}
       </section>
+
+      <PersonasCard isAdmin={isAdmin} handles={xs.map((a) => a.username)} onNotify={onNotify} />
 
       <section className="ac-card" aria-label="LinkedIn, Instagram and more">
         <header><div><h3>LinkedIn, Instagram and more</h3><p>Connect the company's accounts once. Approved posts from New Post then go out by themselves.</p></div></header>

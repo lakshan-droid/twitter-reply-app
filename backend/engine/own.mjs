@@ -30,7 +30,7 @@ const extraOf = (r) => parseJson(r.extra, {}) || {};
 const siteName = (platform) => SITES[platform]?.name || 'X';
 const toOwn = (r) => ({
   id: r.id, text: r.body, account: r.account, status: r.status, reason: r.reason, authorId: Number(r.author_id), authorName: r.author_name,
-  platform: r.platform || 'x', accountId: r.account_id || null, media: extraOf(r).media || [], title: extraOf(r).title || '', at: new Date(Number(r.updated_ms)).toISOString(),
+  platform: r.platform || 'x', accountId: r.account_id || null, media: extraOf(r).media || [], title: extraOf(r).title || '', from: extraOf(r).from || null, at: new Date(Number(r.updated_ms)).toISOString(),
 });
 const named = (r) => ({ key: r.id, platform: r.platform || 'x', label: `New post on ${siteName(r.platform)}`, url: r.url || null });
 const authorOf = (r) => ({ id: Number(r.author_id), name: r.author_name });
@@ -45,7 +45,10 @@ function problem(platform, text, extra = {}) {
 function readExtra(body) {
   const media = (Array.isArray(body.media) ? body.media : []).slice(0, 40).map((m) => ({ type: m?.type === 'video' ? 'video' : 'image', url: String(m?.url || ''), size: Number(m?.size) || 0, at: Number(m?.at) || 0 }));
   if (media.some((m) => !/^https:\/\/[^\s"'<>]+$/.test(m.url))) throw fail(400, 'One of the files could not be read. Add it again.');
-  return { media, title: String(body.title || '').trim().slice(0, 100) };
+  // The post this is our own version of, and what the AI first wrote, so the engine can compare later.
+  const url = String(body.from?.url || '');
+  const from = /^https?:\/\/[^\s"'<>]{1,500}$/i.test(url) ? { url, author: String(body.from.author || '').slice(0, 80), draft: String(body.from.draft || '').slice(0, 600) } : null;
+  return { media, title: String(body.title || '').trim().slice(0, 100), ...(from ? { from } : {}) };
 }
 /** The accounts chosen for this post, as they are really connected. */
 async function readTargets(body, rootDir) {

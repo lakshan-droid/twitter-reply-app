@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { PostMedia } from './PostMedia';
 import { timeAgoLabel } from '../utils/postTime';
 import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
@@ -521,6 +522,7 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
                 >
                   {post.text}
                 </p>
+                <PostMedia post={post} preview />
 
                 <div
                   style={{

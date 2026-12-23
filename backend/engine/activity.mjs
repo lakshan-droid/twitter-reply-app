@@ -2,6 +2,7 @@
 // names, roles and times are never taken from the browser. Rows are only ever added;
 // no route changes or deletes them.
 import { getDb, nowIso, parseJson } from './db.mjs';
+import { numbersFor } from './results.mjs';
 
 export const SYSTEM_USER = { id: null, name: 'System', role: 'System' };
 /** Opening the same post again within this time is the same visit, not a new event. */
@@ -110,13 +111,14 @@ export async function postedHistory({ platform, account, userId, search, before,
   const size = Math.min(200, Math.max(1, Number(limit) || 30));
   const rows = await db.all(`SELECT a.*, w.draft_text, w.approver_id ${from}${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`, ...params, size + 1);
   const used = await db.all(`SELECT a.platform, a.detail FROM engine_activity a WHERE ${went} ORDER BY a.id DESC LIMIT 2000`);
+  const numbers = await numbersFor(rows.map((r) => parseJson(r.detail, {}).url), rootDir);
   return {
     items: rows.slice(0, size).map((r) => {
       const d = parseJson(r.detail, {});
       // On X the person who pressed Post approved it. Elsewhere the approval came first.
       const approver = r.action === 'reply_verified' ? d.openedBy : r.platform === 'x' ? r.user_id : d.approverId ?? r.approver_id;
       return {
-        id: Number(r.id), at: r.at, platform: r.platform, text: d.text || r.draft_text || '', url: d.url || null, account: d.account || null,
+        id: Number(r.id), at: r.at, platform: r.platform, text: d.text || r.draft_text || '', url: d.url || null, account: d.account || null, result: numbers(d.url),
         writerId: r.subject_id === null ? null : Number(r.subject_id), writerName: r.subject_name, approverId: approver === null || approver === undefined ? null : Number(approver),
         postKey: r.post_key, postUrl: r.post_url, postLabel: r.post_label,
       };

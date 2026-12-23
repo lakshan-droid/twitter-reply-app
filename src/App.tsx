@@ -106,15 +106,15 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
   },
   'Engine Insights': {
     title: 'Engine Insights',
-    subtitle: 'What the engine learned, how accurate it is getting, and what is rising today.',
+    subtitle: 'What goes viral, what to reply to now, and how well the engine spots it.',
   },
   Agent: {
     title: 'Agent',
-    subtitle: 'Decisions, reply drafts, playbooks and daily briefs from the always-on agent.',
+    subtitle: 'It reads new posts around the clock and writes replies for you to check.',
   },
   Brain: {
     title: 'Talk to the Brain',
-    subtitle: 'Ask what it has learned, and teach it what matters. Admins only.',
+    subtitle: 'Ask what it has learned, or teach it what matters to us.',
   },
   'Accounts & Team': {
     title: 'Accounts & Team',
@@ -788,10 +788,10 @@ export function App() {
 
   /** Ask Claude for reply suggestions (drawer button, or automatically on first open). */
   const handleGenerateSuggestions = useCallback(
-    async (post: TweetPost, silent = false) => {
+    async (post: TweetPost, silent = false, account = '') => {
       setGeneratingIds((prev) => new Set(prev).add(post.id));
       try {
-        const res = await engine.suggest(post, adminSettings.brandVoice);
+        const res = await engine.suggest(post, adminSettings.brandVoice, account);
         setPosts((prev) =>
           prev.map((p) => (p.id === post.id ? { ...p, ...res.overlay, aiSuggestions: res.overlay.aiSuggestions ?? p.aiSuggestions, engineTracked: true } : p))
         );
@@ -820,7 +820,8 @@ export function App() {
     const { text, account } = drafts[post.id] || { text: post.draftText || '', account: post.replyAccount };
     // An account that was removed since cannot be shown or used.
     const accounts = accountsFor(post);
-    return { text, account: (accounts.find((a) => a.name === account) || accounts[0])?.name || '' };
+    const suits = post.aiAccount?.toLowerCase();
+    return { text, account: (accounts.find((a) => a.name === account) || accounts.find((a) => a.name.toLowerCase() === suits) || accounts[0])?.name || '' };
   };
 
   const handleClaim = async (postId: number) => {
@@ -1698,16 +1699,18 @@ export function App() {
         actor={actor}
         teamMembers={teamMembers}
         accounts={drawerPost ? accountsFor(drawerPost) : []}
+        xAccounts={postingAccounts}
+        onOwnChanged={refreshEngine}
         adminSettings={adminSettings}
         draftText={currentDrawerDraft.text}
         selectedAccount={currentDrawerDraft.account}
         nowMs={nowMs}
         onClose={() => setDrawerPostId(null)}
-        onChangeDraftText={(text) =>
+        onChangeDraftText={(text, account) =>
           drawerPost &&
           setDrafts((prev) => ({
             ...prev,
-            [drawerPost.id]: { ...getDraft(drawerPost), text },
+            [drawerPost.id]: { ...getDraft(drawerPost), text, ...(account ? { account } : {}) },
           }))
         }
         onChangeAccount={(account) =>
@@ -1727,9 +1730,9 @@ export function App() {
         onNotify={notify}
         ai={aiStatus}
         generatingSuggestions={drawerPost ? generatingIds.has(drawerPost.id) : false}
-        onGenerateSuggestions={(id: number) => {
+        onGenerateSuggestions={(id: number, account?: string) => {
           const p = posts.find((x) => x.id === id);
-          if (p) void handleGenerateSuggestions(p);
+          if (p) void handleGenerateSuggestions(p, false, account);
         }}
       />
 

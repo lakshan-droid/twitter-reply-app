@@ -1,3 +1,4 @@
+import { mediaFromX } from './media.mjs';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -321,6 +322,8 @@ const X_API_BASE = (process.env.X_API_BASE_URL || 'https://api.x.com').replace(/
 const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet,referenced_tweets,conversation_id,possibly_sensitive';
 // created_at lets the filters skip brand-new (often bot) accounts; extra fields cost nothing.
 const USER_FIELDS = 'name,username,public_metrics,verified,created_at';
+// The pictures and videos themselves. They come with the post, so asking for them is no extra read.
+const MEDIA_FIELDS = 'type,url,preview_image_url,width,height,alt_text,variants';
 const TWEET_EXPANSIONS = 'author_id,attachments.media_keys';
 
 /** Put each post's media types (photo/video/animated_gif) on the post itself. */
@@ -356,7 +359,7 @@ export async function runXSearch({
     'tweet.fields': TWEET_FIELDS,
     expansions: TWEET_EXPANSIONS,
     'user.fields': USER_FIELDS,
-    'media.fields': 'type',
+    'media.fields': MEDIA_FIELDS,
   };
   if (sinceId && /^\d+$/.test(String(sinceId))) {
     paramsObj.since_id = String(sinceId);
@@ -412,7 +415,7 @@ export async function lookupTweets({ ids, rootDir = process.cwd() }) {
     'tweet.fields': TWEET_FIELDS,
     expansions: TWEET_EXPANSIONS,
     'user.fields': USER_FIELDS,
-    'media.fields': 'type',
+    'media.fields': MEDIA_FIELDS,
   });
   const response = await fetch(`${X_API_BASE}/2/tweets?${params.toString()}`, {
     headers: { Authorization: `Bearer ${bearerToken}` },
@@ -563,6 +566,8 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         bookmarks,
         fullText,
         mediaTypes,
+        // Marked sensitive by X: say that there is media, but do not show it.
+        media: tweet.possibly_sensitive ? [] : mediaFromX(tweet._raw?.media),
         isLongPost: Boolean(tweet.note_tweet),
         urls: (tweet.entities?.urls || []).map((u) => u.expanded_url || u.url || '').filter(Boolean),
         hashtagCount,

@@ -18,6 +18,7 @@ import { tagPosts } from './engine/learning/postTypes.mjs';
 import { pollDueAccounts } from './engine/watcher.mjs';
 import { runNewsCycle } from './engine/news/cycle.mjs';
 import { checkSending } from './engine/own.mjs';
+import { checkResults } from './engine/results.mjs';
 import { refreshWorld } from './engine/world.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
 import { autoDraftSuggestions } from './engine/ai/replies.mjs';
@@ -107,6 +108,15 @@ const JOBS = [
     },
   },
   { name: 'collect-outcomes', everyMs: 30 * 60_000, run: pauseGate(() => collectOutcomes()) },
+  // ---- how our own replies and posts did after 1 hour, 24 hours and 3 days (one X read each) ----
+  {
+    name: 'own-results',
+    everyMs: 10 * 60_000,
+    run: pauseGate(async () => {
+      const r = await checkResults();
+      return r.checked || r.reason ? `checked ${r.checked} of our own post(s)${r.reason ? ` · ${r.reason}` : ''}` : undefined;
+    }),
+  },
   {
     name: 'daily-learning',
     everyMs: 10 * 60_000,

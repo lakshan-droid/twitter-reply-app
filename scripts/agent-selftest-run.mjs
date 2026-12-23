@@ -24,7 +24,7 @@ const alerts = [];
 const calls = [];
 let triageFor = () => ({ priority: 3, decision: 'reply', reason: 'Starred account, fast early growth.' });
 const deepFinal = {
-  priority: 3, decision: 'reply', whyNow: 'Growing 4x faster than this account usually does, 25 minutes in.',
+  priority: 3, decision: 'reply', account: 'ramkumartweet', accountReason: 'It is about privacy.', whyNow: 'Growing 4x faster than this account usually does, 25 minutes in.',
   angle: 'Add a concrete measurement the thread is missing.',
   drafts: [
     { style: 'Data point', text: 'We measured this last month: routing cut median latency by 38% on long prompts.', reason: 'Specific and verifiable.' },

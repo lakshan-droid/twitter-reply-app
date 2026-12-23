@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Pencil, Send, Trash2, Undo2, X } from 'lucide-react';
-import { ConnectedAccount, ConnectedSite, OwnPost, PostMedia, TeamMember } from '../types';
+import { ConnectedAccount, ConnectedSite, OwnPost, PostMedia, PostSource, TeamMember } from '../types';
 import { ownPost, sendOwnPost } from '../utils/engineClient';
 import { charsLeft, FILE_TYPES, siteLabel, siteProblem, uploadFile } from '../utils/sites';
 import { postNewToX } from '../utils/xApiClient';
@@ -20,6 +20,8 @@ const targetsOf = (accounts: ConnectedAccount[], sites: ConnectedSite[]): Target
   ...sites.map((s) => ({ key: s.id, platform: s.platform, name: s.name, note: '', accountId: s.id, ready: s.ready })),
 ];
 const keyOf = (p: OwnPost) => p.accountId || `x:${p.account}`;
+
+const Source: React.FC<{ from: PostSource | null | undefined }> = ({ from }) => (from ? <p className="np-hint">Our version of <a href={from.url} target="_blank" rel="noreferrer">a post by {from.author || 'someone else'}</a></p> : null);
 
 const useGrow = (text: string) => {
   const box = useRef<HTMLTextAreaElement>(null);
@@ -60,8 +62,8 @@ export const OwnPostCard: React.FC<CommonProps & { post: OwnPost; paused: boolea
   const box = useGrow(text);
   const site = siteLabel(post);
   const options = targetsOf(accounts, sites).filter((t) => t.platform === post.platform && t.ready);
-  // On X the default takes the place of an account that is gone. Elsewhere it has to be chosen.
-  const target = options.find((t) => t.key === picked) || (post.platform === 'x' ? options[0] : undefined);
+  // Written for one account, so another one never takes its place by itself. Without an account, X uses the default.
+  const target = options.find((t) => t.key.toLowerCase() === picked.toLowerCase()) || (post.platform === 'x' && !post.account ? options[0] : undefined);
   const left = charsLeft(post.platform, text.trim());
   const run = async (step: () => Promise<unknown>, done: string) => {
     setBusy(true);
@@ -90,6 +92,7 @@ export const OwnPostCard: React.FC<CommonProps & { post: OwnPost; paused: boolea
         {post.title && <strong className="np-title">{post.title}</strong>}
         {canApprove ? <textarea ref={box} className="np-edit" aria-label="Post text" value={text} onChange={(e) => setText(e.target.value)} /> : <Body text={post.text} />}
         <MediaRow media={post.media} />
+        <Source from={post.from} />
         {canApprove && post.platform === 'tiktok' && reason === null && (
           <label className="np-agree"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I checked this post and agree to publish it publicly on TikTok.</label>
         )}
@@ -126,7 +129,7 @@ export const OwnPostCard: React.FC<CommonProps & { post: OwnPost; paused: boolea
   );
 };
 
-interface Stash { text: string; id?: string; media: PostMedia[]; title: string }
+interface Stash { text: string; id?: string; media: PostMedia[]; title: string; from?: PostSource | null }
 const readStash = (): Stash => {
   const empty = { text: '', media: [], title: '' };
   try { return { ...empty, ...JSON.parse(localStorage.getItem(STASH) || '{}') }; } catch { return empty; }
@@ -163,7 +166,7 @@ export const NewPostView: React.FC<CommonProps & { own: OwnPost[]; paused: boole
   const keep = async (action: 'save' | 'submit') => {
     setBusy(true);
     try {
-      await ownPost(action, { id, text, media, title, targets: chosen.map((t) => (t.accountId ? { accountId: t.accountId } : { account: t.name })) });
+      await ownPost(action, { id, text, media, title, from: draft.from, targets: chosen.map((t) => (t.accountId ? { accountId: t.accountId } : { account: t.name })) });
       clear();
       onNotify(action === 'save' ? 'Saved to your drafts' : chosen.length > 1 ? `Sent for approval, one for each of ${chosen.length} accounts` : 'Sent for approval');
     } catch (err) {
@@ -189,7 +192,7 @@ export const NewPostView: React.FC<CommonProps & { own: OwnPost[]; paused: boole
   };
   const edit = (p: OwnPost) => {
     if (!empty && (text.trim() !== editing?.text)) { onNotify('Save or send what you are writing first.'); return; }
-    setDraft({ text: p.text, id: p.id, media: p.media, title: p.title });
+    setDraft({ text: p.text, id: p.id, media: p.media, title: p.title, from: p.from });
     setPicked(null);
     window.scrollTo({ top: 0, behavior: 'smooth' });
     box.current?.focus();
@@ -246,6 +249,7 @@ export const NewPostView: React.FC<CommonProps & { own: OwnPost[]; paused: boole
             {p.title && <strong className="np-title">{p.title}</strong>}
             <Body text={p.text} />
             <MediaRow media={p.media} />
+            <Source from={p.from} />
             <div className="np-foot">
               <span className="fx-meta">{siteLabel(p)}{p.account ? ` · ${p.account}` : ''} · {shortTime(p.at)}</span>
               <button type="button" className="fx-icon" aria-label="Delete this draft" title="Delete" onClick={() => remove(p)}><Trash2 size={15} /></button>
