@@ -600,8 +600,8 @@ export function loadXAccountsStore(rootDir = process.cwd()) {
     }
   }
 
-  // Auto-migrate existing .env token into multi-account store if store is empty
-  if (accounts.length === 0) {
+  // First use only: take the account from .env. An empty store means every account was removed on purpose.
+  if (!fs.existsSync(storePath)) {
     const env = loadEnvFile(rootDir);
     if (env.X_OAUTH2_ACCESS_TOKEN && env.X_CONNECTED_USERNAME) {
       accounts.push({
@@ -650,8 +650,9 @@ function upsertXAccount(account, rootDir = process.cwd()) {
   const entry = {
     ...account,
     username: cleanUser,
-    label: account.label || (accounts.length === 0 ? 'Main Company' : 'Sub-Product'),
-    connectedAt: new Date().toISOString(),
+    // Reconnecting or renewing a token keeps the account's name tag and its place in the list.
+    label: account.label || accounts[idx]?.label || (accounts.length === 0 ? 'Main Company' : 'Sub-Product'),
+    connectedAt: accounts[idx]?.connectedAt || new Date().toISOString(),
   };
   if (idx >= 0) {
     accounts[idx] = { ...accounts[idx], ...entry };
@@ -663,9 +664,10 @@ function upsertXAccount(account, rootDir = process.cwd()) {
   return { accounts, saved };
 }
 
+/** True when the account is stored somewhere that survives a restart. */
 async function syncXAccountToSupabase(account, rootDir = process.cwd()) {
   try {
-    if (!(await isSupabaseReady(rootDir))) return;
+    if (!(await isSupabaseReady(rootDir))) return !isServerlessRuntime();
     await sbRequest('echo_x_accounts?on_conflict=username', {
       method: 'POST',
       prefer: 'resolution=merge-duplicates',
@@ -688,8 +690,10 @@ async function syncXAccountToSupabase(account, rootDir = process.cwd()) {
       ],
       rootDir,
     });
-  } catch {
-    // Non-fatal fallback to local/tmp store
+    return true;
+  } catch (err) {
+    console.error('[x] could not save the account to Supabase:', err?.message || err);
+    return !isServerlessRuntime();
   }
 }
 
@@ -698,7 +702,7 @@ export async function ensureXAccountsLoaded(rootDir = process.cwd(), forceSupaba
   if (!forceSupabase && existing.length > 0) return existing;
   try {
     if (!(await isSupabaseReady(rootDir))) return existing;
-    const rows = await sbRequest('echo_x_accounts?select=*', { rootDir });
+    const rows = await sbRequest('echo_x_accounts?select=*&order=connected_at.asc', { rootDir });
     if (!Array.isArray(rows) || rows.length === 0) return existing;
     const hydrated = rows
       .map((r) => {
@@ -724,12 +728,31 @@ export async function ensureXAccountsLoaded(rootDir = process.cwd(), forceSupaba
   }
 }
 
-export function removeXAccount(username, rootDir = process.cwd()) {
-  const cleanUser = String(username || '').replace(/^@/, '').trim().toLowerCase();
-  const accounts = loadXAccountsStore(rootDir).filter(
-    (a) => a.username.toLowerCase() !== cleanUser
-  );
-  saveXAccountsStore(accounts, rootDir);
+const sameHandle = (username) => {
+  const clean = String(username || '').replace(/^@/, '').trim().toLowerCase();
+  return (a) => a.username.toLowerCase() === clean;
+};
+
+/** Removes it from the shared store first, or it would come back on the next load. */
+export async function removeXAccount(username, rootDir = process.cwd()) {
+  const accounts = await ensureXAccountsLoaded(rootDir);
+  const found = accounts.find(sameHandle(username));
+  if (found && (await isSupabaseReady(rootDir))) {
+    await sbRequest(`echo_x_accounts?username=eq.${encodeURIComponent(found.username)}`, { method: 'DELETE', rootDir });
+  }
+  saveXAccountsStore(accounts.filter((a) => a !== found), rootDir);
+  return getXApiConfigStatus(rootDir);
+}
+
+export async function labelXAccount(username, label, rootDir = process.cwd()) {
+  const clean = String(label || '').trim().slice(0, 40);
+  const accounts = await ensureXAccountsLoaded(rootDir);
+  const found = accounts.find(sameHandle(username));
+  if (!clean || !found) throw Object.assign(new Error(found ? 'Write a name first.' : 'This X account is not connected.'), { status: found ? 400 : 404 });
+  if (await isSupabaseReady(rootDir)) {
+    await sbRequest(`echo_x_accounts?username=eq.${encodeURIComponent(found.username)}`, { method: 'PATCH', body: { label: clean }, rootDir });
+  }
+  saveXAccountsStore(accounts.map((a) => (a === found ? { ...a, label: clean } : a)), rootDir);
   return getXApiConfigStatus(rootDir);
 }
 
@@ -892,9 +915,11 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
     headers: { Authorization: `Bearer ${tokenData.access_token}` },
   });
   const meData = await meRes.json().catch(() => ({}));
-  const username = meData?.data?.username || 'x_user';
+  const username = meData?.data?.username;
+  if (!username) throw new Error('X did not say which account this is. Please try again.');
   const displayName = meData?.data?.name || username;
 
+  await ensureXAccountsLoaded(rootDir);
   const { saved } = upsertXAccount(
     {
       username,
@@ -905,7 +930,7 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
     },
     rootDir
   );
-  await syncXAccountToSupabase(saved, rootDir);
+  const kept = await syncXAccountToSupabase(saved, rootDir);
 
   upsertEnvVars(
     {
@@ -916,14 +941,15 @@ export async function handleXOAuth2Callback({ code, state, rootDir = process.cwd
     rootDir
   );
 
-  return { connected: true, username };
+  return { connected: true, username, kept };
 }
 
 async function refreshOAuth2Token(targetAccount = null, rootDir = process.cwd()) {
   const env = loadEnvFile(rootDir);
   const clientId = String(env.X_OAUTH_CLIENT_ID || '').trim().replace(/^["']|["']$/g, '');
   const clientSecret = String(env.X_OAUTH_CLIENT_SECRET || '').trim().replace(/^["']|["']$/g, '');
-  const refreshToken = targetAccount?.refreshToken || env.X_OAUTH2_REFRESH_TOKEN;
+  // Never another account's token: the reply would go out under the wrong name.
+  const refreshToken = targetAccount ? targetAccount.refreshToken : env.X_OAUTH2_REFRESH_TOKEN;
   if (!clientId || !refreshToken) return null;
 
   const bodyParams = new URLSearchParams({
@@ -964,7 +990,7 @@ async function refreshOAuth2Token(targetAccount = null, rootDir = process.cwd())
     );
     await syncXAccountToSupabase(saved, rootDir);
   }
-  upsertEnvVars(
+  if (!targetAccount || sameHandle(env.X_CONNECTED_USERNAME)(targetAccount)) upsertEnvVars(
     {
       X_OAUTH2_ACCESS_TOKEN: data.access_token,
       ...(data.refresh_token ? { X_OAUTH2_REFRESH_TOKEN: data.refresh_token } : {}),
@@ -1097,6 +1123,7 @@ export async function verifyAndSaveXUserTokens({
 
   const username = payload.data.username;
   const displayName = payload.data.name || username;
+  await ensureXAccountsLoaded(rootDir);
   const { saved } = upsertXAccount(
     {
       username,
@@ -1107,7 +1134,7 @@ export async function verifyAndSaveXUserTokens({
     },
     rootDir
   );
-  await syncXAccountToSupabase(saved, rootDir);
+  const kept = await syncXAccountToSupabase(saved, rootDir);
   upsertEnvVars(
     {
       X_API_ACCESS_TOKEN: accessToken.trim(),
@@ -1119,6 +1146,7 @@ export async function verifyAndSaveXUserTokens({
 
   return {
     connected: true,
+    kept,
     username,
     name: displayName,
     id: payload.data.id,
@@ -1140,6 +1168,8 @@ export async function enforceReplyPolicy({
   text,
   inReplyToTweetId,
   approverUser,
+  // The limits below are for X. Other sites only follow the pause.
+  pauseOnly = false,
   rootDir = process.cwd(),
 }) {
   const cleanText = String(text || '').trim();
@@ -1164,6 +1194,8 @@ export async function enforceReplyPolicy({
     err.status = 403;
     throw err;
   }
+
+  if (pauseOnly) return;
 
   const targetPost = Array.isArray(postRows) ? postRows[0] : null;
   if (
@@ -1269,9 +1301,12 @@ export async function postTweetReply({
 
   const accounts = loadXAccountsStore(rootDir);
   const requestedHandle = String(accountUsername || '').replace(/^@/, '').trim().toLowerCase();
-  const targetAccount = requestedHandle
-    ? accounts.find((a) => a.username.toLowerCase() === requestedHandle) || accounts[0]
-    : accounts[0];
+  // '@company_official' is only the app's stand-in for "not chosen yet".
+  const chosen = requestedHandle && requestedHandle !== 'company_official';
+  const targetAccount = chosen ? accounts.find(sameHandle(requestedHandle)) : accounts[0];
+  if (chosen && !targetAccount && accounts.length > 0) {
+    throw Object.assign(new Error(`@${requestedHandle} is not connected, so nothing was posted. Choose another account.`), { status: 409 });
+  }
 
   const tweetsUrl = 'https://api.x.com/2/tweets';
   const bodyPayload = { text: cleanText };

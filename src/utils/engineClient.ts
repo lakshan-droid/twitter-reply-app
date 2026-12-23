@@ -1,13 +1,24 @@
 // Client for /api/engine/* — the engine's API. These calls never read from X,
 // except "Search X" on a news story and "Read sources now".
 import {
-  AuditEvent,
+  ActivityEvent,
+  ActivityPerson,
+  FeedItem,
+  NoteKind,
+  TeamNote,
+  OwnPost,
+  ConnectedSites,
+  PostMedia,
+  PostedPage,
+  WorldFeed,
   EngineAccount,
   EngineBudget,
   EngineSettings,
   EngineWatchlist,
   EngineWorkerStatus,
   TweetPost,
+  WorkActionName,
+  WorkItem,
 } from '../types';
 
 export class EngineError extends Error {
@@ -74,8 +85,11 @@ export interface AiStatus {
 export interface EngineSync {
   overlay: Record<string, EngineOverlay>;
   newPosts: TweetPost[];
+  /** Changes to the team's work since the last sync. */
+  work: WorkItem[];
   budget: EngineBudget;
   settings: EngineSettings;
+  own: OwnPost[];
   worker: EngineWorkerStatus;
   ai: AiStatus;
   serverTime: number;
@@ -87,8 +101,7 @@ export interface WatchlistsResponse {
 }
 
 export const engine = {
-  sync: () => call<EngineSync>('/sync'),
-  audit: () => call<{ audit: AuditEvent[] }>('/audit'),
+  sync: (since = 0) => call<EngineSync>(`/sync?since=${since}`),
 
   /** Ask Claude for three new reply suggestions for this post (drafted and judged now). */
   suggest: (post: TweetPost, brandVoice?: string) =>
@@ -145,6 +158,125 @@ export function applyEngineSync(prev: TweetPost[], sync: Pick<EngineSync, 'overl
   if (additions.length) changed = true;
   if (!changed) return prev;
   return [...additions.map((np) => ({ ...np, engineTracked: true })), ...next];
+}
+
+// ---- the team's work and who did what ----
+
+/** Ask the server to change a post's work. It decides; a refusal (someone else holds it) is thrown. */
+export const workAction = (
+  action: WorkActionName,
+  post: Pick<TweetPost, 'tweetUrl'> & Partial<TweetPost>,
+  extra: { draftText?: string; replyAccount?: string; reason?: string; url?: string } = {}
+) => call<{ work: WorkItem | null }>('/work', 'POST', { action, post, ...extra }).then((r) => r.work);
+
+export const activity = {
+  list: (q: { userId?: number; kind?: string; action?: string; post?: string; before?: number; limit?: number } = {}) => {
+    const params = new URLSearchParams(Object.entries(q).filter(([, v]) => v !== undefined && v !== '').map(([k, v]) => [k, String(v)]));
+    return call<{ events: ActivityEvent[]; more: boolean }>(`/activity?${params}`);
+  },
+  posted: (q: { platform: string; account: string; userId: string; search: string; limit: number }) => call<PostedPage>(`/posted?${new URLSearchParams({ ...q, limit: String(q.limit) })}`),
+  summary: (days: number) => call<{ days: number; people: ActivityPerson[] }>(`/activity/summary?days=${days}`),
+};
+
+export const ownPost = (action: 'save' | 'submit' | 'withdraw' | 'back' | 'delete', body: { id?: string; text?: string; reason?: string; media?: PostMedia[]; title?: string; targets?: { account?: string; accountId?: string }[] }) => call<{ post: OwnPost | null }>('/own', 'POST', { action, ...body });
+/** Approve a post for LinkedIn, Instagram or another connected site. */
+export const sendOwnPost = (body: { id: string; text: string; accountId: string; agreed: boolean }) => call<{ post: OwnPost }>('/own/send', 'POST', body);
+export const checkOwnPosts = () => call<{ finished: number }>('/own/check', 'POST', {});
+
+/** Accounts on LinkedIn, Instagram and other sites. */
+export const sites = {
+  list: (fresh = false) => call<ConnectedSites>(`/sites${fresh ? '?fresh=1' : ''}`),
+  connect: (body: { platform: string; handle?: string; appPassword?: string; accountId?: string }) => call<{ authUrl?: string; connected?: boolean }>('/sites/connect', 'POST', body),
+  remove: (id: string) => call<{ ok: boolean }>(`/sites/accounts/${encodeURIComponent(id)}`, 'DELETE'),
+  upload: (body: { contentType: string; size: number }) => call<{ id: string; uploadUrl: string }>('/sites/upload', 'POST', body),
+  uploadDone: (body: { id: string; contentType: string; size: number }) => call<{ media: PostMedia }>('/sites/upload/done', 'POST', body),
+  file: async (file: File) => {
+    const res = await fetch(`/api/engine/sites/file?type=${encodeURIComponent(file.type)}`, { method: 'POST', credentials: 'include', headers: { 'Content-Type': 'application/octet-stream' }, body: file });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new EngineError(data?.error || `Upload failed (${res.status})`, res.status, data);
+    return data as { media: PostMedia };
+  },
+};
+
+export const world = {
+  list: (q: { platform: string; sort: string; search: string; limit: number }) => call<WorldFeed>(`/world?${new URLSearchParams({ ...q, limit: String(q.limit) })}`),
+  refresh: () => call<{ read: number; added: number; errors: string[] }>('/world/refresh', 'POST', {}),
+};
+/** Is this post on X? Only those can be posted to, and drafted for by the AI, from inside the app. */
+export const isOnX = (p: Pick<TweetPost, 'tweetUrl' | 'xPostId' | 'platform'>) => (p.platform ? p.platform === 'x' : Boolean(p.xPostId) || /^https?:\/\/(www\.|mobile\.)?(x|twitter)\.com\//i.test(p.tweetUrl));
+
+export const teamFeed = {
+  list: (filter: string, limit: number) => call<{ items: FeedItem[]; more: boolean }>(`/feed?filter=${filter}&limit=${limit}`),
+  notes: (thread: string) => call<{ notes: TeamNote[] }>(`/notes?thread=${encodeURIComponent(thread)}`),
+  add: (note: { kind: NoteKind; text: string; link?: string; thread?: string; post?: Partial<TweetPost> }) => call<{ threadKey: string }>('/notes', 'POST', note),
+  use: (id: number) => call<{ ok: boolean }>(`/notes/${id}/use`, 'POST', {}),
+  remove: (id: number) => call<{ ok: boolean }>(`/notes/${id}`, 'DELETE'),
+};
+
+const xIdOf = (p: Pick<TweetPost, 'xPostId' | 'tweetUrl'>) => p.xPostId || String(p.tweetUrl || '').match(/status\/(\d+)/)?.[1] || '';
+/** Same rule as describePost in backend/engine/work.mjs. */
+export const workKey = (p: Pick<TweetPost, 'xPostId' | 'tweetUrl'>) => (xIdOf(p) ? `x:${xIdOf(p)}` : `url:${String(p.tweetUrl || '').toLowerCase()}`);
+
+function withWork(p: TweetPost, w: WorkItem): TweetPost {
+  const done = w.status === 'Replied';
+  return {
+    ...p,
+    platform: w.platform,
+    status: w.status,
+    ownerId: w.ownerId,
+    ownerName: w.ownerName,
+    lockUntil: w.lockUntil,
+    draftText: w.draftText ?? undefined,
+    replyAccount: w.replyAccount || p.replyAccount,
+    approverId: w.approverId ?? undefined,
+    rejectionReason: w.rejectionReason ?? undefined,
+    intentUrl: w.intentUrl ?? undefined,
+    handoffAt: w.handoffAt ?? undefined,
+    proofUrl: w.proofUrl ?? undefined,
+    lane: w.lane ?? undefined,
+    verified: done,
+    doneTime: w.doneAt ? new Date(w.doneAt).toLocaleString([], { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' }) : undefined,
+    workRev: w.rev,
+  };
+}
+
+/** Lay the server's work over the app's posts; posts a teammate is working on are added when missing here. */
+export function applyWork(prev: TweetPost[], items: WorkItem[], includeNew = false): TweetPost[] {
+  if (!items.length) return prev;
+  const byKey = new Map(items.map((w) => [w.key, w]));
+  const seen = new Set<string>();
+  let changed = false;
+  let maxId = 0;
+  const next: TweetPost[] = [];
+  for (const p of prev) {
+    maxId = Math.max(maxId, p.id);
+    const key = workKey(p);
+    seen.add(key);
+    const w = byKey.get(key);
+    if (w?.removed) {
+      changed = true;
+    } else if (!w || (p.workRev ?? 0) >= w.rev) {
+      next.push(p);
+    } else {
+      changed = true;
+      next.push(withWork(p, w));
+    }
+  }
+  const usedIds = new Set(next.map((p) => p.id));
+  const missing = items.filter((w) => !w.removed && (includeNew || w.status !== 'New') && !seen.has(w.key)).map((w) => {
+    const own = Number(w.post.id);
+    const id = own > 0 && !usedIds.has(own) ? own : ++maxId;
+    usedIds.add(id);
+    maxId = Math.max(maxId, id);
+    const base: TweetPost = {
+      id, authorName: w.post.handle || 'Unknown', handle: '', initials: 'X', avatarTone: 'slate', categories: [], source: 'Keyword Search', text: '',
+      timeAgo: '', timestampLabel: '', likes: 0, reposts: 0, replies: 0, views: 0, momentum: 0, ageMin: 0, why: '', eligibleForApi: false,
+      ...w.post, aiSuggestions: [], xPostId: w.xPostId ?? undefined, tweetUrl: w.tweetUrl, engineTracked: true,
+      status: w.status, ownerId: w.ownerId, replyAccount: w.replyAccount || '@company_official', lockUntil: w.lockUntil,
+    };
+    return withWork({ ...base, id }, w);
+  });
+  return changed || missing.length ? [...missing, ...next] : prev;
 }
 
 // ---- learning engine ----

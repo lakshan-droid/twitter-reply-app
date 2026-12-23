@@ -27,6 +27,10 @@ export type NavPage =
   | 'Engine Insights'
   | 'Agent'
   | 'Brain'
+  | 'Activity'
+  | 'New Post'
+  | 'Team Feed'
+  | 'World Feed'
   | 'Accounts & Team'
   | 'API Cost'
   | 'Admin & Audit';
@@ -62,12 +66,6 @@ export interface ConnectedAccount {
   id: string;
   name: string;
   department: string;
-  authorizedUserIds: number[];
-  connected: boolean;
-  tokenHealth: 'Healthy' | 'Expiring soon';
-  browserProfile: string;
-  dailyCap: number;
-  repliesToday: number;
 }
 
 export interface WatchlistAccount {
@@ -125,6 +123,13 @@ export interface TweetPost {
   lane?: 'API' | 'X hand-off' | 'Manual';
   checkin1h?: string;
   checkin24h?: string;
+  /** The site the post is on; missing means X. */
+  platform?: string;
+  /** When the approved reply was opened on its site to be sent by hand. */
+  handoffAt?: string;
+  ownerName?: string | null;
+  /** Time of the server's last change to this post's work; older answers are ignored. */
+  workRev?: number;
 
   // ---- From the engine (layered on by GET /api/engine/sync) ----
   /** The engine tracks this post (it may be newer than the feed's 3K-views rule). */
@@ -152,15 +157,191 @@ export interface TweetPost {
   aiError?: string | null;
 }
 
-export interface AuditEvent {
-  id: string;
-  who: string;
-  role: UserRole | 'System';
+/** The server's record of the team's work on one post. */
+export interface WorkItem {
+  key: string;
+  rev: number;
+  platform: string;
+  xPostId: string | null;
+  tweetUrl: string;
+  removed: boolean;
+  status: PostStatus;
+  ownerId: number | null;
+  ownerName: string | null;
+  lockUntil: number;
+  draftText: string | null;
+  replyAccount: string | null;
+  approverId: number | null;
+  rejectionReason: string | null;
+  intentUrl: string | null;
+  handoffAt: string | null;
+  proofUrl: string | null;
+  lane: 'API' | 'X hand-off' | 'Manual' | null;
+  doneAt: string | null;
+  /** How many replies teammates have suggested. */
+  suggestions: number;
+  label: string | null;
+  post: Partial<TweetPost>;
+}
+
+/** reply: a suggested reply, or a comment on an idea. shared: something a teammate posted elsewhere. */
+export type NoteKind = 'reply' | 'idea' | 'shared';
+
+export interface TeamNote {
+  id: number;
+  threadKey: string;
+  kind: NoteKind;
+  text: string;
+  link: string | null;
+  platform: string | null;
+  userId: number;
+  userName: string;
+  at: string;
+  usedByName: string | null;
+}
+
+/** A public post from another site. */
+export interface WorldItem {
+  id: number;
+  key: string;
+  platform: string;
+  url: string;
+  title: string;
+  text: string;
+  author: string;
+  community: string;
+  /** Missing where the site does not tell us. */
+  likes: number | null;
+  comments: number | null;
+  topics: string[];
+  at: string;
+  rising: boolean;
+  work: WorkItem | null;
+}
+
+export interface WorldFeed {
+  items: WorldItem[];
+  more: boolean;
+  sources: { platform: string; lastReadAt: string | null; off: boolean; connect: boolean; error: string | null }[];
+  follows: { subreddits: string[]; keywords: string[]; redditEnabled: boolean; redditDailyBudgetUsd: number; redditSpentUsd: number };
+}
+
+/** One entry in the Team Feed: a post the team works on, or an idea or link from a teammate. */
+export interface FeedItem {
+  key: string;
+  lastMs: number;
+  work: WorkItem | null;
+  note: TeamNote | null;
+  replies: TeamNote[];
+}
+
+export type WorkActionName = 'open' | 'add' | 'claim' | 'release' | 'draft' | 'submit' | 'reject' | 'approve' | 'posted' | 'remove' | 'restore';
+
+export interface ActivityEvent {
+  id: number;
+  at: string;
+  userId: number | null;
+  userName: string;
+  userRole: UserRole | 'System';
+  kind: 'work' | 'team' | 'settings';
   action: string;
-  target: string;
-  account: string;
-  ip: string;
-  time: string;
+  platform: string | null;
+  postKey: string | null;
+  postLabel: string | null;
+  postUrl: string | null;
+  /** Whose work or account it was about, when that is someone else. */
+  subjectId: number | null;
+  subjectName: string | null;
+  detail: Record<string, unknown>;
+  /** Admins only. */
+  ip?: string;
+}
+
+/** An account on a site the app cannot post to itself. */
+export interface SiteAccount {
+  platform: string;
+  handle: string;
+  label: string;
+}
+
+export interface PostMedia {
+  type: 'image' | 'video';
+  url: string;
+  size: number;
+  at: number;
+}
+
+/** A LinkedIn, Instagram or other account the app can post to by itself. */
+export interface ConnectedSite {
+  id: string;
+  platform: string;
+  name: string;
+  url: string | null;
+  /** False when someone has to sign in to it again. */
+  ready: boolean;
+}
+export interface ConnectedSites {
+  /** False until the server has a Zernio key. */
+  ready: boolean;
+  accounts: ConnectedSite[];
+}
+
+/** A new post written by the team: a private draft, or waiting for approval. */
+export interface OwnPost {
+  id: string;
+  text: string;
+  account: string | null;
+  status: 'draft' | 'pending' | 'sending' | 'posted';
+  platform: string;
+  /** The connected account on a site other than X. */
+  accountId: string | null;
+  media: PostMedia[];
+  title: string;
+  /** Why an Admin sent it back, or why it could not be posted. */
+  reason: string | null;
+  authorId: number;
+  authorName: string;
+  at: string;
+}
+
+/** A reply or post that went live from this app. */
+export interface PostedItem {
+  id: number;
+  at: string | null;
+  platform: string;
+  text: string;
+  url: string | null;
+  account: string | null;
+  writerId: number | null;
+  writerName: string | null;
+  approverId: number | null;
+  postKey: string | null;
+  postUrl: string | null;
+  postLabel: string | null;
+}
+
+export interface PostedPage {
+  items: PostedItem[];
+  more: boolean;
+  total: number;
+  platforms: string[];
+  accounts: string[];
+}
+
+export interface ActivityPerson {
+  userId: number;
+  name: string;
+  opened: number;
+  claimed: number;
+  expired: number;
+  submitted: number;
+  replied: number;
+  rejected: number;
+  reviewed: number;
+  removed: number;
+  shared: number;
+  lastSeenAt: string | null;
+  online: boolean;
 }
 
 export interface CategoryThreshold {
@@ -272,4 +453,10 @@ export interface EngineSettings {
   aiProvider: 'cli' | 'api';
   aiCliModel: string;
   brandVoice: string;
+  redditEnabled: boolean;
+  redditDailyBudgetUsd: number;
+  worldSubreddits: string[];
+  worldKeywords: string[];
+  defaultXAccount: string;
+  siteAccounts: SiteAccount[];
 }

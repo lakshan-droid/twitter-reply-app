@@ -117,6 +117,8 @@ export async function postReplyToX(params: {
   inReplyToTweetId?: string;
   mode?: 'reply' | 'standalone';
   accountUsername?: string;
+  /** The post being answered, so the server can check and record it. */
+  post?: TweetPost;
 }): Promise<PostReplyResponse> {
   const res = await fetch('/api/x/reply', {
     method: 'POST',
@@ -135,6 +137,19 @@ export async function postReplyToX(params: {
   return data as PostReplyResponse;
 }
 
+/** Approve a new post and send it. */
+export async function postNewToX(params: { id: string; text: string; account: string }): Promise<PostReplyResponse> {
+  const res = await fetch('/api/x/post', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify(params),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Failed to post to X (${res.status})`);
+  return data as PostReplyResponse;
+}
+
 export async function disconnectXAccount(username: string): Promise<XAccountStatus> {
   const res = await fetch(`/api/x/accounts/${encodeURIComponent(username)}`, {
     method: 'DELETE',
@@ -144,6 +159,18 @@ export async function disconnectXAccount(username: string): Promise<XAccountStat
   if (!res.ok) {
     throw new Error(data?.error || `Failed to disconnect @${username}`);
   }
+  return data as XAccountStatus;
+}
+
+export async function labelXAccount(username: string, label: string): Promise<XAccountStatus> {
+  const res = await fetch(`/api/x/accounts/${encodeURIComponent(username)}`, {
+    method: 'PATCH',
+    headers: { 'Content-Type': 'application/json' },
+    credentials: 'include',
+    body: JSON.stringify({ label }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data?.error || `Failed to update @${username}`);
   return data as XAccountStatus;
 }
 

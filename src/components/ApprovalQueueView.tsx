@@ -1,13 +1,18 @@
 import React, { useState } from 'react';
 import { CheckCircle2, ExternalLink, Send, XCircle } from 'lucide-react';
+import { platformInfo } from './FeedParts';
+import { isOnX } from '../utils/engineClient';
 import { AdminSettings, ConnectedAccount, TeamMember, TweetPost } from '../types';
 
 interface ApprovalQueueViewProps {
   posts: TweetPost[];
   actor: TeamMember;
   teamMembers: TeamMember[];
-  accounts: ConnectedAccount[];
+  /** The accounts this post can be answered from. */
+  accountsFor: (post: TweetPost) => ConnectedAccount[];
   adminSettings: AdminSettings;
+  /** New posts that wait, shown above the replies. */
+  newPosts: React.ReactNode[];
   onApproveAndPost: (postId: number, editedText: string, selectedAccount?: string) => void;
   onReject: (postId: number, reason: string) => void;
 }
@@ -16,8 +21,9 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
   posts,
   actor,
   teamMembers,
-  accounts,
+  accountsFor,
   adminSettings,
+  newPosts,
   onApproveAndPost,
   onReject,
 }) => {
@@ -32,9 +38,9 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
       <div className="kpi-card" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 12 }}>
         <div>
-          <strong style={{ fontSize: 15 }}>Mandatory Approval Queue ({pending.length})</strong>
+          <strong style={{ fontSize: 15 }}>Mandatory Approval Queue ({pending.length + newPosts.length})</strong>
           <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-            No reply is published to X without an Approver (CTO / Founder). Authors cannot approve their own drafts.
+            Nothing is published without an Approver (CTO / Founder). Authors cannot approve their own drafts.
           </div>
         </div>
         {!isApprover && (
@@ -44,7 +50,8 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
         )}
       </div>
 
-      {pending.length === 0 ? (
+      {newPosts}
+      {pending.length + newPosts.length === 0 ? (
         <div className="kpi-card" style={{ textAlign: 'center', padding: 40, color: 'var(--muted)' }}>
           <CheckCircle2 size={28} style={{ color: 'var(--green)', marginBottom: 8 }} />
           <div>All caught up! No drafts pending approval.</div>
@@ -53,7 +60,9 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
         pending.map((post) => {
           const author = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
           const draftVal = edits[post.id] ?? post.draftText ?? '';
-          const accountVal = selectedAccounts[post.id] ?? post.replyAccount ?? accounts[0]?.name ?? '@company_official';
+          const accounts = accountsFor(post);
+          const wanted = selectedAccounts[post.id] ?? post.replyAccount;
+          const accountVal = (accounts.find((a) => a.name === wanted) || accounts[0])?.name || '';
 
           return (
             <div key={post.id} className="kpi-card responsive-split-2">
@@ -63,14 +72,14 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                     {post.authorName} <span style={{ color: 'var(--muted)', fontWeight: 500 }}>{post.handle}</span>
                   </strong>
                   <a href={post.tweetUrl} target="_blank" rel="noreferrer" className="btn" style={{ padding: '3px 8px', fontSize: 11.5, textDecoration: 'none' }}>
-                    𝕏 Post <ExternalLink size={11} />
+                    {isOnX(post) ? '𝕏' : platformInfo(post.platform).name} Post <ExternalLink size={11} />
                   </a>
                 </div>
                 <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-secondary)', background: 'var(--surface-subtle)', padding: 12, borderRadius: 10 }}>
                   {post.text}
                 </p>
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  Drafted by <strong>{author?.name}</strong> ({author?.roleTitle}) · Suggested account: <strong>{post.replyAccount}</strong>
+                  Drafted by <strong>{author?.name}</strong> ({author?.roleTitle})
                 </div>
               </div>
 
@@ -79,9 +88,9 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                   <label style={{ fontSize: 12, fontWeight: 700 }}>
                     Proposed Reply (editable by Admin)
                   </label>
-                  {isApprover && (
+                  {isApprover && accounts.length > 0 && (
                     <select
-                      aria-label="Post from X account"
+                      aria-label="Account to post from"
                       className="btn"
                       style={{ padding: '4px 10px', fontSize: 12 }}
                       value={accountVal}
@@ -91,7 +100,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                     >
                       {accounts.map((acc) => (
                         <option key={acc.id} value={acc.name}>
-                          Post as {acc.name} ({acc.department})
+                          Post as {acc.name}{acc.department && ` (${acc.department})`}
                         </option>
                       ))}
                     </select>
@@ -99,7 +108,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                 </div>
                 <textarea
                   className="reply-textarea"
-                  maxLength={280}
+                  maxLength={isOnX(post) ? 280 : 1000}
                   disabled={!isApprover}
                   value={draftVal}
                   onChange={(e) => setEdits((prev) => ({ ...prev, [post.id]: e.target.value }))}
@@ -111,7 +120,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                     disabled={!isApprover || adminSettings.pauseAllPosting || !draftVal.trim()}
                     onClick={() => onApproveAndPost(post.id, draftVal, accountVal)}
                   >
-                    <Send size={13} /> Approve &amp; Post as {accountVal}
+                    <Send size={13} /> {isOnX(post) ? `Approve & Post${accountVal ? ` as ${accountVal}` : ''}` : `Approve, copy and open ${platformInfo(post.platform).name}${accountVal ? ` as ${accountVal}` : ''}`}
                   </button>
 
                   <input

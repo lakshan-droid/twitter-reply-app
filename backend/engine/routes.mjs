@@ -4,6 +4,7 @@
 // few seconds for the engine overlay (viral chance, reasons, Claude suggestions,
 // stars, fresh numbers) and for new posts the engine found. None of these routes
 // read from X except "search X for a story" and "read sources now".
+import { activitySummary, listActivity, postedHistory, touchPresence } from './activity.mjs';
 import { listAudit, writeAudit } from './audit.mjs';
 import { getBudgetHistory, getBudgetStatus } from './budget.mjs';
 import { getDb, getState } from './db.mjs';
@@ -15,6 +16,12 @@ import { addSource, getSourceRow, listSources, pollSource, removeSource, updateS
 import { clusterNewItems, crossCheckX, dismissStory, listStories, refreshStoryHeat } from './news/stories.mjs';
 import { runNewsCycle } from './news/cycle.mjs';
 import { aiProviderInfo, aiUsageToday, requestSuggestions } from './ai/replies.mjs';
+import { listWork, removedIds, workAction } from './work.mjs';
+import { refreshWorldFromApp, worldFeed } from './world.mjs';
+import { checkSending, listOwn, ownAction, sendOwnPost } from './own.mjs';
+import { connectSite, finishUpload, removeSite, siteAccounts, startUpload, uploadSmall, zernioKey } from './zernio.mjs';
+import { enforceReplyPolicy } from '../xApi.mjs';
+import { addNote, deleteNote, listNotes, teamFeed, useNote } from './notes.mjs';
 import {
   addAccount,
   createWatchlist,
@@ -27,6 +34,25 @@ import {
   updateWatchlist,
   watchHandlesForApp,
 } from './watchlists.mjs';
+
+const SMALL_FILE = 4 * 1024 * 1024;
+/** The file as sent. Vercel has already read the body; the local server has not. */
+async function readBytes(req) {
+  if (Buffer.isBuffer(req.body)) return req.body;
+  const parts = [];
+  let size = 0;
+  for await (const part of req) {
+    size += part.length;
+    if (size > SMALL_FILE) throw Object.assign(new Error('This file is too large.'), { status: 413 });
+    parts.push(part);
+  }
+  return Buffer.concat(parts);
+}
+function originOf(req) {
+  const host = req.headers.host || 'localhost:5173';
+  const proto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim() || (/^(localhost|127\.)/.test(host) ? 'http' : 'https');
+  return `${proto}://${host}`;
+}
 
 function adminOnly(user) {
   if (user.role !== 'Admin') {
@@ -43,17 +69,24 @@ export async function workerStatus(rootDir = process.cwd()) {
   return { alive, lastHeartbeat: hb?.at || null, pid: hb?.pid || null, host: hb?.host || null, jobs: hb?.jobs || [] };
 }
 
-async function syncPayload(rootDir) {
+async function syncPayload(rootDir, { user, since }) {
+  await touchPresence(user, rootDir);
+  // Taken before reading, so a change made meanwhile is sent again next time rather than missed.
+  const serverTime = Date.now();
+  const work = await listWork(since, rootDir);
+  const removed = await removedIds(rootDir);
   const settings = await getSettings(rootDir);
   const { overlay, newPosts } = await listOverlay({ hours: 48, threshold: Math.min(0.3, settings.viralThreshold) }, rootDir);
   return {
     overlay,
-    newPosts,
+    newPosts: newPosts.filter((p) => !removed.has(String(p.xPostId))),
+    work,
+    own: await listOwn(user, rootDir),
     budget: await getBudgetStatus(rootDir),
     settings,
     worker: await workerStatus(rootDir),
     ai: { ...(await aiProviderInfo(rootDir)), usage: await aiUsageToday(rootDir) },
-    serverTime: Date.now(),
+    serverTime,
   };
 }
 
@@ -74,7 +107,64 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
     }
 
     // ---- sync / status ----
-    if (p === '/api/engine/sync' && m === 'GET') return sendJson(res, 200, await syncPayload(rootDir));
+    if (p === '/api/engine/sync' && m === 'GET') return sendJson(res, 200, await syncPayload(rootDir, { user, since: Number(url.searchParams.get('since')) || 0 }));
+
+    // ---- the team's work and who did what ----
+    if (p === '/api/engine/work' && m === 'POST') {
+      return sendJson(res, 200, { work: await workAction(user, (await readJsonBody(req)) || {}, { ip, rootDir }) });
+    }
+    if (p === '/api/engine/feed' && m === 'GET') {
+      const q = Object.fromEntries(['filter', 'before', 'limit'].map((k) => [k, url.searchParams.get(k)]));
+      return sendJson(res, 200, await teamFeed(q, rootDir));
+    }
+    if (p === '/api/engine/world' && m === 'GET') {
+      const q = Object.fromEntries(['platform', 'sort', 'search', 'offset', 'limit'].map((k) => [k, url.searchParams.get(k)]));
+      return sendJson(res, 200, await worldFeed(q, rootDir));
+    }
+    if (p === '/api/engine/world/refresh' && m === 'POST') return sendJson(res, 200, await refreshWorldFromApp(rootDir));
+    if (p === '/api/engine/notes' && m === 'GET') return sendJson(res, 200, await listNotes(url.searchParams.get('thread'), rootDir));
+    if (p === '/api/engine/notes' && m === 'POST') return sendJson(res, 201, await addNote(user, (await readJsonBody(req)) || {}, { ip, rootDir }));
+    if (p === '/api/engine/own' && m === 'POST') return sendJson(res, 200, { post: await ownAction(user, (await readJsonBody(req)) || {}, { ip, rootDir }) });
+    if (p === '/api/engine/own/send' && m === 'POST') {
+      const body = (await readJsonBody(req)) || {};
+      await enforceReplyPolicy({ text: body.text, approverUser: user, pauseOnly: true, rootDir });
+      return sendJson(res, 200, { post: await sendOwnPost(user, body, { ip, rootDir }) });
+    }
+    if (p === '/api/engine/own/check' && m === 'POST') return sendJson(res, 200, await checkSending(rootDir));
+
+    // ---- accounts on LinkedIn, Instagram and other sites ----
+    if (p === '/api/engine/sites' && m === 'GET') return sendJson(res, 200, { ready: Boolean(zernioKey(rootDir)), accounts: await siteAccounts(rootDir, { fresh: url.searchParams.get('fresh') === '1' }) });
+    if (p === '/api/engine/sites/connect' && m === 'POST') {
+      adminOnly(user);
+      const body = (await readJsonBody(req)) || {};
+      const result = await connectSite(body, originOf(req), rootDir);
+      await writeAudit({ actor: user, action: 'Connecting an account', target: `${body.platform}${body.platform === 'bluesky' ? `: ${String(body.handle).slice(0, 80)}` : ''}`, ip }, rootDir);
+      return sendJson(res, 200, result);
+    }
+    const siteMatch = p.match(/^\/api\/engine\/sites\/accounts\/([\w-]{1,80})$/);
+    if (siteMatch && m === 'DELETE') {
+      adminOnly(user);
+      const gone = await removeSite(siteMatch[1], rootDir);
+      await writeAudit({ actor: user, action: 'Removed an account', target: `${gone.platform}: ${gone.name}`, ip }, rootDir);
+      return sendJson(res, 200, { ok: true });
+    }
+    if (p === '/api/engine/sites/file' && m === 'POST') return sendJson(res, 200, { media: await uploadSmall(await readBytes(req), url.searchParams.get('type'), rootDir) });
+    if (p === '/api/engine/sites/upload' && m === 'POST') return sendJson(res, 200, await startUpload((await readJsonBody(req)) || {}, rootDir));
+    if (p === '/api/engine/sites/upload/done' && m === 'POST') return sendJson(res, 200, { media: await finishUpload((await readJsonBody(req)) || {}, rootDir) });
+    const noteMatch = p.match(/^\/api\/engine\/notes\/(\d+)(\/use)?$/);
+    if (noteMatch?.[2] && m === 'POST') return sendJson(res, 200, await useNote(user, noteMatch[1], { ip, rootDir }));
+    if (noteMatch && !noteMatch[2] && m === 'DELETE') return sendJson(res, 200, await deleteNote(user, noteMatch[1], { ip, rootDir }));
+    if (p === '/api/engine/activity' && m === 'GET') {
+      const q = Object.fromEntries(['userId', 'action', 'kind', 'post', 'before', 'limit'].map((k) => [k, url.searchParams.get(k)]));
+      return sendJson(res, 200, await listActivity(user, q, rootDir));
+    }
+    if (p === '/api/engine/posted' && m === 'GET') {
+      const q = Object.fromEntries(['platform', 'account', 'userId', 'search', 'before', 'limit'].map((k) => [k, url.searchParams.get(k)]));
+      return sendJson(res, 200, await postedHistory(q, rootDir));
+    }
+    if (p === '/api/engine/activity/summary' && m === 'GET') {
+      return sendJson(res, 200, await activitySummary(user, url.searchParams.get('days'), rootDir));
+    }
     if (p === '/api/engine/status' && m === 'GET') {
       return sendJson(res, 200, { budget: await getBudgetStatus(rootDir), worker: await workerStatus(rootDir) });
     }

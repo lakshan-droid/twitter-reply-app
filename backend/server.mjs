@@ -1,7 +1,10 @@
 import crypto from 'node:crypto';
 import http from 'node:http';
 import { pathToFileURL } from 'node:url';
+import { recordSafely } from './engine/activity.mjs';
 import { handleEngineRequest, workerStatus } from './engine/routes.mjs';
+import { beginPosting, confirmHandoffs } from './engine/work.mjs';
+import { beginOwnPost } from './engine/own.mjs';
 import { upsertFetchedPosts } from './engine/posts.mjs';
 import { watchHandlesForApp } from './engine/watchlists.mjs';
 import {
@@ -23,6 +26,7 @@ import {
   fetchXApiUsage,
   getXApiConfigStatus,
   handleXOAuth2Callback,
+  labelXAccount,
   loadEnvFile,
   postTweetReply,
   recordPostedReplyPolicyLog,
@@ -80,6 +84,10 @@ function readJsonBody(req) {
     req.on('error', reject);
   });
 }
+
+/** Record an X account or X reading action in the Activity Manager. */
+const track = (req, action, detail = {}, user = authenticateRequest(req)) =>
+  recordSafely({ user: user || undefined, kind: 'settings', action, detail, ip: getClientIp(req) });
 
 export async function handleXApiRequest(req, res) {
   if (await handleAuthRequest(req, res, readJsonBody)) {
@@ -203,6 +211,7 @@ export async function handleXApiRequest(req, res) {
         '/api/x/oauth/start',
         '/api/x/connect-tokens',
         '/api/x/reply',
+        '/api/x/post',
         '/api/x/usage',
         '/api/x/viral',
         '/api/x/trends',
@@ -280,6 +289,7 @@ export async function handleXApiRequest(req, res) {
       } catch (engineErr) {
         console.error('[engine] could not store fetched posts:', engineErr?.message || engineErr);
       }
+      await track(req, 'x_fetched', { topic, posts: result?.posts?.length || 0, reads: result?.meta?.fetchedCount || 0, costUsd: result?.meta?.readCostUsd || 0 });
       sendJson(res, 200, { ...result, meta: { ...(result?.meta || {}), watcherRunning } });
     } catch (err) {
       const status = typeof err?.status === 'number' ? err.status : 500;
@@ -317,8 +327,9 @@ export async function handleXApiRequest(req, res) {
     }
     try {
       const result = await handleXOAuth2Callback({ code, state });
+      await track(req, 'x_account_connected', { account: `@${result.username}` });
       res.writeHead(302, {
-        Location: `/?x_connected=${encodeURIComponent(result.username)}`,
+        Location: `/?x_connected=${encodeURIComponent(result.username)}${result.kept ? '' : '&x_not_kept=1'}`,
       });
       res.end();
     } catch (err) {
@@ -338,6 +349,7 @@ export async function handleXApiRequest(req, res) {
         accessToken: body.accessToken,
         accessTokenSecret: body.accessTokenSecret,
       });
+      await track(req, 'x_account_connected', { account: `@${result?.username || ''}` });
       sendJson(res, 200, result);
     } catch (err) {
       const status = typeof err?.status === 'number' ? err.status : 400;
@@ -357,12 +369,32 @@ export async function handleXApiRequest(req, res) {
         inReplyToTweetId: body.inReplyToTweetId,
         approverUser,
       });
-      const result = await postTweetReply({
-        text: body.text,
-        inReplyToTweetId: body.inReplyToTweetId,
-        mode: body.mode || 'reply',
-        accountUsername: body.accountUsername || '',
-      });
+      // Reserved before anything is sent, so two people can never post the same reply. If the record
+      // cannot be written, nothing is posted.
+      const work = await beginPosting(approverUser, body, { ip: getClientIp(req) });
+      // Once X has answered, a problem with our own record must not look like a failed post.
+      const save = async (step) => {
+        try {
+          await step();
+        } catch (recordErr) {
+          console.error('[activity] could not save the result of a reply:', recordErr?.message || recordErr);
+        }
+      };
+      let result;
+      try {
+        result = await postTweetReply({
+          text: body.text,
+          inReplyToTweetId: body.inReplyToTweetId,
+          mode: body.mode || 'reply',
+          accountUsername: body.accountUsername || '',
+        });
+      } catch (postErr) {
+        await save(() => (postErr?.code === 'X_MENTION_REQUIRED' && postErr.intentUrl
+          ? work.handedOff(postErr.intentUrl, body.accountUsername)
+          : work.failed(postErr?.message)));
+        throw postErr;
+      }
+      await save(() => work.posted(result));
       await recordPostedReplyPolicyLog({
         text: body.text,
         inReplyToTweetId: body.inReplyToTweetId,
@@ -376,6 +408,31 @@ export async function handleXApiRequest(req, res) {
         ...(err?.code ? { code: err.code } : {}),
         ...(err?.intentUrl ? { intentUrl: err.intentUrl } : {}),
       });
+    }
+    return true;
+  }
+
+  // A new post, not a reply. X lets the app send these directly.
+  if (url.pathname === '/api/x/post' && req.method === 'POST') {
+    try {
+      const approverUser = authenticateRequest(req);
+      const body = await readJsonBody(req);
+      await enforceReplyPolicy({ text: body.text, approverUser });
+      const own = await beginOwnPost(approverUser, body, { ip: getClientIp(req) });
+      // Once X has answered, a problem with our own record must not look like a failed post.
+      const save = (step) => step.catch((err) => console.error('[activity] could not save the result of a post:', err?.message || err));
+      let result;
+      try {
+        result = await postTweetReply({ text: own.text, mode: 'standalone', accountUsername: own.account });
+      } catch (postErr) {
+        await save(own.failed(postErr?.message));
+        throw postErr;
+      }
+      await save(own.posted(result));
+      await recordPostedReplyPolicyLog({ text: own.text, approverUser });
+      sendJson(res, 200, result);
+    } catch (err) {
+      sendJson(res, typeof err?.status === 'number' ? err.status : 500, { error: err?.message || 'Failed to post to X' });
     }
     return true;
   }
@@ -401,10 +458,13 @@ export async function handleXApiRequest(req, res) {
   if (url.pathname === '/api/x/verify-batch' && req.method === 'POST') {
     try {
       const body = await readJsonBody(req);
-      const result = await verifyRepliesBatch({
-        items: Array.isArray(body.items) ? body.items : [],
-        username: body.username,
-      });
+      const items = Array.isArray(body.items) ? body.items : [];
+      const result = await verifyRepliesBatch({ items, username: body.username });
+      const found = result.results.filter((r) => r.verified && r.tweetUrl)
+        .map((r) => ({ xPostId: items.find((i) => i.id === r.id)?.inReplyToTweetId, url: r.tweetUrl }));
+      if (found.length) {
+        await confirmHandoffs(found, result.username).catch((err) => console.error('[activity] could not save verified replies:', err?.message || err));
+      }
       sendJson(res, 200, result);
     } catch (err) {
       const status = typeof err?.status === 'number' ? err.status : 500;
@@ -428,6 +488,7 @@ export async function handleXApiRequest(req, res) {
         maxResults,
         existingUrls,
       });
+      await track(req, 'x_fetched', { topic: `Trends: ${region}`, posts: result?.posts?.length || 0, reads: result?.meta?.fetchedCount || 0, costUsd: result?.meta?.readCostUsd || 0 });
       sendJson(res, 200, result);
     } catch (err) {
       const status = typeof err?.status === 'number' ? err.status : 500;
@@ -439,9 +500,19 @@ export async function handleXApiRequest(req, res) {
   }
 
   const accMatch = url.pathname.match(/^\/api\/x\/accounts\/([^/]+)$/);
-  if (accMatch && req.method === 'DELETE') {
-    const status = removeXAccount(decodeURIComponent(accMatch[1]));
-    sendJson(res, 200, status);
+  if (accMatch && (req.method === 'DELETE' || req.method === 'PATCH')) {
+    const account = `@${decodeURIComponent(accMatch[1])}`;
+    try {
+      if (req.method === 'DELETE') {
+        const status = await removeXAccount(account);
+        await track(req, 'x_account_removed', { account });
+        sendJson(res, 200, status);
+      } else {
+        sendJson(res, 200, await labelXAccount(account, (await readJsonBody(req)).label));
+      }
+    } catch (err) {
+      sendJson(res, typeof err?.status === 'number' ? err.status : 500, { error: err?.message || 'Could not change this account' });
+    }
     return true;
   }
 
