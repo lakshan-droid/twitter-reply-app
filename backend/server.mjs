@@ -117,6 +117,10 @@ export async function handleXApiRequest(req, res) {
       sendJson(res, 401, { error: 'Unauthorized.' });
       return true;
     }
+    if (process.env.X_FETCH_SCHEDULE_ACTIVE !== '1') {
+      sendJson(res, 200, { ran: false, result: 'Fetching schedule is paused.' });
+      return true;
+    }
     try {
       const { runScheduledFetch } = await import('./engine/digest.mjs');
       const result = await runScheduledFetch(process.cwd());

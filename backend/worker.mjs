@@ -29,6 +29,9 @@ import { runNightly } from './engine/agent/nightly.mjs';
 const TICK_MS = 5_000;
 const LEASE_MS = 60_000;
 const WORKER_ID = `${os.hostname()}-${process.pid}-${Math.random().toString(36).slice(2, 6)}`;
+const FETCH_SCHEDULE_PAUSED = process.env.X_FETCH_SCHEDULE_ACTIVE !== '1';
+
+const pauseGate = (fn) => () => (FETCH_SCHEDULE_PAUSED ? undefined : fn());
 
 /** @type {{ name: string, everyMs: number, run: () => Promise<string|void> }[]} */
 const JOBS = [
@@ -41,10 +44,10 @@ const JOBS = [
       return pct >= 90 ? `engine read budget ${pct}% used today (${b.used}/${b.cap})` : undefined;
     },
   },
-  // ---- watcher: the main X reader ----
-  { name: 'watch-accounts', everyMs: 30_000, run: () => pollDueAccounts() },
+  // ---- watcher: the main X reader (paused unless X_FETCH_SCHEDULE_ACTIVE=1) ----
+  { name: 'watch-accounts', everyMs: 30_000, run: pauseGate(() => pollDueAccounts()) },
   // Hey Open themes at 9, 13, 17 and 21 IST on the 4-Day read plan (engine/digest.mjs).
-  { name: 'scheduled-fetch', everyMs: 60_000, run: () => runScheduledFetch() },
+  { name: 'scheduled-fetch', everyMs: 60_000, run: pauseGate(() => runScheduledFetch()) },
   // ---- outside news (free) ----
   {
     name: 'news-sources',
@@ -79,13 +82,13 @@ const JOBS = [
   {
     name: 'news-xcheck',
     everyMs: 10 * 60_000,
-    run: async () => {
+    run: pauseGate(async () => {
       const r = await crossCheckX({ limit: 3 });
       return r.checked ? `cross-checked ${r.checked} hot story(ies) on X: ${r.found} post(s)` : undefined;
-    },
+    }),
   },
   // ---- learning engine ----
-  { name: 'recheck-early', everyMs: 60_000, run: () => recheckDue() },
+  { name: 'recheck-early', everyMs: 60_000, run: pauseGate(() => recheckDue()) },
   {
     name: 'rescore-recent',
     everyMs: 10 * 60_000,
@@ -103,7 +106,7 @@ const JOBS = [
       return tagged ? `understood ${tagged} post(s)` : undefined;
     },
   },
-  { name: 'collect-outcomes', everyMs: 30 * 60_000, run: () => collectOutcomes() },
+  { name: 'collect-outcomes', everyMs: 30 * 60_000, run: pauseGate(() => collectOutcomes()) },
   {
     name: 'daily-learning',
     everyMs: 10 * 60_000,
