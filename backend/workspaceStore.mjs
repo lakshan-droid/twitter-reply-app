@@ -154,26 +154,7 @@ export async function syncWorkspaceState(body, rootDir = process.cwd(), actor = 
     );
   }
 
-  if (Array.isArray(body.auditEvents) && body.auditEvents.length > 0) {
-    const auditPayload = body.auditEvents.slice(0, 100).map((a) => ({
-      id: a.id,
-      who: a.who,
-      role: a.role,
-      action: a.action,
-      target: a.target,
-      account: a.account || '@company_official',
-      ip: a.ip || '127.0.0.1',
-      time: a.time,
-    }));
-    tasks.push(
-      sbRequest('echo_audit_logs?on_conflict=id', {
-        method: 'POST',
-        prefer: 'resolution=merge-duplicates',
-        body: auditPayload,
-        rootDir,
-      })
-    );
-  }
+  // Activity is recorded by the server (engine/activity.mjs). A log sent by a browser is ignored.
 
   const kvEntries = [];
   if (isAdmin && body.adminSettings) {

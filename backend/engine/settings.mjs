@@ -4,6 +4,8 @@ import { loadEnvFile } from '../xApi.mjs';
 
 export const BUDGET_CATEGORIES = ['starred', 'watchlist', 'recheck', 'discovery', 'ops'];
 
+export const SITE_ACCOUNT_PLATFORMS = ['instagram', 'linkedin', 'reddit', 'tiktok', 'youtube', 'quora', 'bluesky', 'hackernews', 'producthunt'];
+
 export const DEFAULT_SETTINGS = {
   // ---- X API budget (engine reads; the read plan's $37.50/day shared cap still applies on top) ----
   costPerReadUsd: 0.005,
@@ -35,6 +37,17 @@ export const DEFAULT_SETTINGS = {
   brainDailyBudgetUsd: 3,
   // Post-label calls per UTC day (up to 20 posts each, judge model).
   postTypeDailyLimit: 300,
+  // ---- World Feed (backend/engine/world.mjs) ----
+  redditEnabled: true,
+  // Most to spend per UTC day on Reddit reads, after the free ones. 0 = free reads only.
+  redditDailyBudgetUsd: 1,
+  worldSubreddits: ['ChatGPT', 'ClaudeAI', 'OpenAI', 'LocalLLaMA', 'artificial', 'singularity', 'SideProject', 'Entrepreneur'],
+  worldKeywords: ['ChatGPT', 'Claude AI', 'AI memory', 'private AI', 'AI agents', 'AI subscriptions'],
+  // ---- Accounts to answer from ----
+  // The X account chosen first, like '@name'. Empty = the one connected first.
+  defaultXAccount: '',
+  // Accounts on sites the app cannot post to itself: [{ platform, handle, label }].
+  siteAccounts: [],
   // Brand voice used when no app setting is available.
   brandVoice:
     'Hey Open (@heyopenai): direct, practical builder voice. Plain words, one clear point, no hype, no superlatives, no em dashes.',
@@ -79,6 +92,7 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
     if (!(key in DEFAULT_SETTINGS)) continue;
     switch (key) {
       case 'aiAutoDraft':
+      case 'redditEnabled':
       case 'agentEnabled':
         clean[key] = Boolean(raw);
         break;
@@ -92,6 +106,31 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
       case 'agentAlertMinPriority': {
         const v = clampInt(raw, 1, 3);
         if (v !== null) clean[key] = v;
+        break;
+      }
+      case 'redditDailyBudgetUsd': {
+        const v = Number(raw);
+        if (Number.isFinite(v) && v >= 0 && v <= 20) clean[key] = Number(v.toFixed(2));
+        break;
+      }
+      case 'worldSubreddits':
+      case 'worldKeywords': {
+        if (!Array.isArray(raw)) break;
+        const reddit = key === 'worldSubreddits';
+        const list = raw.map((x) => String(x).trim().replace(reddit ? /^\/?r\//i : /["()]/g, '').trim()).filter((x) => (reddit ? /^\w{2,21}$/ : /^.{2,40}$/).test(x));
+        const unique = [...new Map(list.map((x) => [x.toLowerCase(), x])).values()].slice(0, reddit ? 25 : 12);
+        if (!reddit && !unique.length) throw httpError(400, 'Keep at least one keyword.');
+        clean[key] = unique;
+        break;
+      }
+      case 'defaultXAccount':
+        if (/^@?\w{0,15}$/.test(String(raw))) clean[key] = raw ? `@${String(raw).replace(/^@/, '')}` : '';
+        break;
+      case 'siteAccounts': {
+        if (!Array.isArray(raw)) break;
+        const list = raw.map((a) => ({ platform: String(a?.platform || ''), handle: String(a?.handle || '').trim().slice(0, 60), label: String(a?.label || '').trim().slice(0, 40) }));
+        if (list.some((a) => !SITE_ACCOUNT_PLATFORMS.includes(a.platform) || !a.handle)) throw httpError(400, 'Choose a site and write the account name.');
+        clean[key] = [...new Map(list.map((a) => [`${a.platform}:${a.handle.toLowerCase()}`, a])).values()].slice(0, 50);
         break;
       }
       case 'agentDailyBudgetUsd':

@@ -327,6 +327,12 @@ export function authenticateRequest(req, rootDir = process.cwd()) {
   return user ? sanitizeUser(user) : null;
 }
 
+/** Sign-ins and team changes, for the Activity Manager. Loaded late: the engine imports this app's modules. */
+async function track(req, rootDir, action, user, subject = null, detail = {}) {
+  const { recordSafely } = await import('./engine/activity.mjs');
+  await recordSafely({ user: { id: user.id, name: user.name, role: user.role }, kind: 'team', action, subject: subject && { id: subject.id, name: subject.name }, detail, ip: getClientIp(req) }, rootDir);
+}
+
 function sendJsonWithCookie(res, status, data, cookieValue = null) {
   const headers = {
     'Content-Type': 'application/json',
@@ -502,6 +508,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         return true;
       }
 
+      await track(req, rootDir, 'signed_in', user, null, { method: 'Google' });
       const sessionToken = signSessionToken(user.id, db.sessionSecret);
       res.writeHead(302, {
         Location: '/',
@@ -547,6 +554,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       }
       const user = db.users.find((u) => u.email.toLowerCase() === email);
       if (!user || !verifyPassword(password, user.passwordHash)) {
+        if (user) await track(req, rootDir, 'sign_in_failed', user);
         sendJsonWithCookie(res, 401, { error: 'Invalid email or password.' });
         return true;
       }
@@ -554,6 +562,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         sendJsonWithCookie(res, 403, { error: 'This account has been deactivated by an Admin.' });
         return true;
       }
+      await track(req, rootDir, 'signed_in', user);
       const token = signSessionToken(user.id, db.sessionSecret);
       sendJsonWithCookie(
         res,
@@ -614,6 +623,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       db.users.push(newUser);
       saveAuthDb(db, rootDir);
 
+      await track(req, rootDir, 'signed_up', newUser);
       const token = signSessionToken(newUser.id, db.sessionSecret);
       sendJsonWithCookie(
         res,
@@ -628,6 +638,8 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
   }
 
   if (pathname === '/api/auth/logout' && req.method === 'POST') {
+    const leaving = getSessionUser(req, db);
+    if (leaving) await track(req, rootDir, 'signed_out', leaving);
     sendJsonWithCookie(res, 200, { ok: true }, clearSessionCookie());
     return true;
   }
@@ -687,6 +699,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       };
       db.users.push(created);
       saveAuthDb(db, rootDir);
+      await track(req, rootDir, 'member_added', sessionUser, created, { role });
       sendJsonWithCookie(res, 201, {
         member: sanitizeUser(created),
         members: db.users.map(sanitizeUser),
@@ -719,6 +732,7 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
           return true;
         }
       }
+      const was = { role: target.role, active: target.active !== false };
       if (['Member', 'Approver', 'Admin'].includes(body.role)) {
         target.role = body.role;
       }
@@ -729,6 +743,10 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
         target.roleTitle = body.roleTitle.trim();
       }
       saveAuthDb(db, rootDir);
+      await track(req, rootDir, 'member_changed', sessionUser, target, {
+        ...(was.role !== target.role ? { from: was.role, to: target.role } : {}),
+        ...(was.active !== (target.active !== false) ? { active: target.active !== false } : {}),
+      });
       sendJsonWithCookie(res, 200, {
         member: sanitizeUser(target),
         members: db.users.map(sanitizeUser),
@@ -760,8 +778,9 @@ export async function handleAuthRequest(req, res, readJsonBody, rootDir = proces
       });
       return true;
     }
-    db.users.splice(idx, 1);
+    const [gone] = db.users.splice(idx, 1);
     saveAuthDb(db, rootDir);
+    await track(req, rootDir, 'member_removed', sessionUser, gone);
     sendJsonWithCookie(res, 200, { members: db.users.map(sanitizeUser) });
     return true;
   }

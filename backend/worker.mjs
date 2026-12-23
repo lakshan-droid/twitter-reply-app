@@ -17,6 +17,8 @@ import { runDailyLearning } from './engine/learning/daily.mjs';
 import { tagPosts } from './engine/learning/postTypes.mjs';
 import { pollDueAccounts } from './engine/watcher.mjs';
 import { runNewsCycle } from './engine/news/cycle.mjs';
+import { checkSending } from './engine/own.mjs';
+import { refreshWorld } from './engine/world.mjs';
 import { crossCheckX } from './engine/news/stories.mjs';
 import { autoDraftSuggestions } from './engine/ai/replies.mjs';
 import { runScheduledFetch } from './engine/digest.mjs';
@@ -54,6 +56,24 @@ const JOBS = [
       for (const s of r.newlyHot) parts.push(`HOT${s.official ? ' (official)' : ''}: ${s.title}`);
       if (r.errors.length) parts.push(`source errors: ${r.errors.join(' | ')}`);
       return parts.length ? parts.join(' · ') : undefined;
+    },
+  },
+  // ---- approved posts that are still on their way to LinkedIn, Instagram and other sites ----
+  {
+    name: 'own-posts',
+    everyMs: 15_000,
+    run: async () => {
+      const r = await checkSending();
+      return r.finished ? `${r.finished} new post(s) finished` : undefined;
+    },
+  },
+  // ---- World Feed: Reddit (daily cap), LinkedIn, Hacker News and other sites ----
+  {
+    name: 'world-feed',
+    everyMs: 60_000,
+    run: async () => {
+      const r = await refreshWorld();
+      return r.added || r.errors.length ? `${r.added} new post(s) from ${r.read} source(s)${r.errors.length ? ` · ${r.errors.join(' | ')}` : ''}` : undefined;
     },
   },
   {

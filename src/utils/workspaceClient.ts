@@ -1,6 +1,5 @@
 import {
   AdminSettings,
-  AuditEvent,
   CategoryThreshold,
   FetchLogEntry,
   TweetPost,
@@ -13,7 +12,6 @@ export interface WorkspaceStateResponse {
   posts?: TweetPost[];
   watchlist?: WatchlistAccount[];
   fetchLogs?: FetchLogEntry[];
-  auditEvents?: AuditEvent[];
   adminSettings?: AdminSettings | null;
   thresholds?: CategoryThreshold[] | null;
   cursors?: {
@@ -37,7 +35,6 @@ export async function pushWorkspaceSync(payload: {
   posts?: TweetPost[];
   watchlist?: WatchlistAccount[];
   fetchLogs?: FetchLogEntry[];
-  auditEvents?: AuditEvent[];
   adminSettings?: AdminSettings;
   thresholds?: CategoryThreshold[];
   cursors?: {

@@ -7,11 +7,15 @@ import {
   ExternalLink,
   Lock,
   RefreshCw,
+  Trash2,
   Send,
   Sparkles,
   X,
 } from 'lucide-react';
-import { AiStatus } from '../utils/engineClient';
+import { ActivityList } from './ActivityView';
+import { SuggestionPanel } from './TeamFeedView';
+import { platformInfo } from './FeedParts';
+import { AiStatus, isOnX, teamFeed, workKey } from '../utils/engineClient';
 import { postedLabel, timeAgoLabel } from '../utils/postTime';
 import {
   AdminSettings,
@@ -69,9 +73,14 @@ interface PostDrawerProps {
   onChangeAccount: (acc: string) => void;
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
-  onSubmitForApproval: (id: number) => void;
+  /** Admins: take the post out of everyone's feed (it can be restored). */
+  onRemove: (id: number) => void;
+  onSubmitForApproval: (id: number, text?: string) => void;
   onApproveAndPost: (id: number, finalText: string, selectedAccount?: string) => void;
   onRejectDraft: (id: number, reason: string) => void;
+  /** For sites the app cannot post to: the approved reply is live at this link. */
+  onMarkPosted: (id: number, url: string) => void;
+  onNotify: (message: string) => void;
   /** Claude reply suggestions (engine) */
   ai?: AiStatus | null;
   generatingSuggestions?: boolean;
@@ -93,9 +102,12 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   onChangeAccount,
   onClaim,
   onRelease,
+  onRemove,
   onSubmitForApproval,
   onApproveAndPost,
   onRejectDraft,
+  onMarkPosted,
+  onNotify,
   ai = null,
   generatingSuggestions = false,
   onGenerateSuggestions,
@@ -104,6 +116,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   const [showRejectBox, setShowRejectBox] = useState(false);
   const [commentType, setCommentType] = useState<string>('insight');
   const [followupText, setFollowupText] = useState('');
+  const [liveUrl, setLiveUrl] = useState('');
 
   useEffect(() => {
     if (!post) return;
@@ -116,14 +129,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
 
   if (!post) return null;
 
-  const authorizedAccounts = accounts.filter(
-    (a) => a.connected && a.authorizedUserIds.includes(actor.id)
-  );
   const owner = post.ownerId !== null ? teamMembers.find((m) => m.id === post.ownerId) || null : null;
   const mine = post.ownerId === actor.id;
   const lockedByOther =
     post.status === 'Claimed' && post.ownerId !== null && !mine;
   const canApprove = actor.role === 'Admin';
+  const onX = isOnX(post);
+  const site = platformInfo(post.platform || (onX ? 'x' : 'web')).name;
+  const maxLength = onX ? 280 : 1000;
 
   const currentText =
     post.status === 'Pending approval' ? post.draftText || draftText : draftText;
@@ -164,8 +177,13 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               className="btn"
               style={{ padding: '5px 10px', fontSize: 12, textDecoration: 'none' }}
             >
-              Open on X <ExternalLink size={12} />
+              Open on {site} <ExternalLink size={12} />
             </a>
+            {canApprove && (
+              <button type="button" className="btn" style={{ padding: 6 }} onClick={() => onRemove(post.id)} aria-label="Remove from feed" title="Remove from feed for everyone">
+                <Trash2 size={14} />
+              </button>
+            )}
             <button
               type="button"
               className="btn"
@@ -189,8 +207,8 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
             }}
           >
             <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-              <div className="actor-avatar" style={{ background: 'var(--dark)' }}>
-                {post.initials}
+              <div className="actor-avatar" style={{ background: onX ? 'var(--dark)' : platformInfo(post.platform).color }}>
+                {onX ? post.initials : platformInfo(post.platform).mark}
               </div>
               <div>
                 <div style={{ fontWeight: 700 }}>{post.authorName}</div>
@@ -207,23 +225,22 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                     HIGH PRIORITY
                   </span>
                 )}
-                <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
+                {onX && <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
                   ▲ {post.momentum}/min
-                </div>
+                </div>}
               </div>
             </div>
-            <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.55 }}>
+            <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
               {post.text}
             </p>
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               {formatCompactNumber(post.likes)} Likes ·{' '}
-              {formatCompactNumber(post.reposts)} Reposts ·{' '}
-              {formatCompactNumber(post.views)} Views
+              {onX ? `${formatCompactNumber(post.reposts)} Reposts · ${formatCompactNumber(post.views)} Views` : `${formatCompactNumber(post.replies)} Comments`}
             </div>
           </div>
 
-          {/* Why it's viral + AI Brand Voice Suggestions */}
-          <div
+          {/* Why it's viral + AI Brand Voice Suggestions (X posts only) */}
+          {onX && <div
             style={{
               border: '1px solid #ffd5c8',
               background: 'var(--coral-soft)',
@@ -304,10 +321,25 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 </span>
               )}
             </div>
-          </div>
+          </div>}
 
           {/* Status-based Action Area */}
-          {post.status === 'Replied' ? (
+          {!onX && post.status === 'Claimed' && post.handoffAt ? (
+            <div style={{ border: '1px solid var(--line)', borderRadius: 12, padding: 14 }}>
+              <div style={{ fontWeight: 700, marginBottom: 6 }}>Approved. Now post it on {site}{selectedAccount && ` as ${selectedAccount}`}.</div>
+              <p style={{ background: 'var(--surface-subtle)', padding: 10, borderRadius: 8, fontSize: 13, margin: '0 0 12px', whiteSpace: 'pre-wrap' }}>{post.draftText}</p>
+              <button type="button" className="btn dark" onClick={() => {
+                navigator.clipboard?.writeText(post.draftText || '').then(() => onNotify('Reply copied'), () => onNotify('Could not copy. Select the text and copy it.'));
+                window.open(post.tweetUrl, '_blank', 'noopener,noreferrer');
+              }}>Copy and open {site} <ExternalLink size={13} /></button>
+              {(mine || canApprove) && (
+                <form style={{ display: 'flex', gap: 8, marginTop: 14 }} onSubmit={(e) => { e.preventDefault(); onMarkPosted(post.id, liveUrl); setLiveUrl(''); }}>
+                  <input className="reply-textarea" style={{ minHeight: 0, flex: 1 }} type="url" required placeholder="Link to your live reply" aria-label="Link to your live reply" value={liveUrl} onChange={(e) => setLiveUrl(e.target.value)} />
+                  <button type="submit" className="btn coral">Mark as posted</button>
+                </form>
+              )}
+            </div>
+          ) : post.status === 'Replied' ? (
             <>
               <div
                 style={{
@@ -318,19 +350,13 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 }}
               >
                 <div style={{ fontWeight: 700, color: 'var(--green)', marginBottom: 6 }}>
-                  ✓ Posted via {post.replyAccount} ({post.lane})
+                  ✓ {onX ? `Posted via ${post.replyAccount} (${post.lane})` : `Posted on ${site}${selectedAccount ? ` as ${selectedAccount}` : ''}`}
                 </div>
                 <p style={{ margin: '0 0 8px', fontSize: 13 }}>{post.draftText}</p>
                 <div style={{ fontSize: 12, color: 'var(--ink-secondary)' }}>
-                  Drafted by <strong>{owner?.name}</strong> · Approved by{' '}
+                  Drafted by <strong>{owner?.name || post.ownerName}</strong> · Approved by{' '}
                   <strong>{teamMembers.find((m) => m.id === (post.approverId ?? 0))?.name}</strong> · {post.doneTime}
                 </div>
-                {(post.checkin1h || post.checkin24h) && (
-                  <div style={{ marginTop: 10, paddingTop: 8, borderTop: '1px solid #bbf7d0', fontSize: 12 }}>
-                    <div>1h Check-in: <strong>{post.checkin1h}</strong></div>
-                    <div>24h Check-in: <strong>{post.checkin24h}</strong></div>
-                  </div>
-                )}
                 {post.proofUrl && (
                   <a
                     href={post.proofUrl}
@@ -338,13 +364,13 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                     rel="noreferrer"
                     style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 8, fontSize: 12, fontWeight: 700, color: 'var(--green)' }}
                   >
-                    View live reply on X <ArrowUpRight size={13} />
+                    View live reply on {site} <ArrowUpRight size={13} />
                   </a>
                 )}
               </div>
 
               {/* Comment Type Options & Follow-up Composer even on Replied posts */}
-              <div
+              {onX && <div
                 style={{
                   border: '1px solid var(--line)',
                   borderRadius: 12,
@@ -382,15 +408,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                     className="btn coral"
                     disabled={!followupText.trim() || adminSettings.pauseAllPosting}
                     onClick={() => {
-                      onChangeDraftText(followupText);
-                      onSubmitForApproval(post.id);
+                      onSubmitForApproval(post.id, followupText);
                       setFollowupText('');
                     }}
                   >
                     <Send size={13} /> Queue Follow-up
                   </button>
                 </div>
-              </div>
+              </div>}
             </>
           ) : post.status === 'Pending approval' ? (
             <div
@@ -401,7 +426,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               }}
             >
               <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                Pending Admin Review (Drafted by {owner?.name} · Suggested: {post.replyAccount})
+                Pending Admin Review (Drafted by {owner?.name || post.ownerName}{selectedAccount && ` · From: ${selectedAccount}`})
               </div>
               <p
                 style={{
@@ -418,25 +443,25 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               {canApprove ? (
                 <>
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-                    <select
-                      aria-label="Choose X account to post from"
+                    {accounts.length > 0 && <select
+                      aria-label="Account to post from"
                       className="btn"
                       value={selectedAccount}
                       onChange={(e) => onChangeAccount(e.target.value)}
                     >
                       {accounts.map((a) => (
                         <option key={a.id} value={a.name}>
-                          Post as {a.name} ({a.department})
+                          Post as {a.name}{a.department && ` (${a.department})`}
                         </option>
                       ))}
-                    </select>
+                    </select>}
                     <button
                       type="button"
                       className="btn coral"
                       disabled={adminSettings.pauseAllPosting}
                       onClick={() => onApproveAndPost(post.id, post.draftText || '', selectedAccount)}
                     >
-                      <Send size={13} /> Approve &amp; Post as {selectedAccount}
+                      <Send size={13} /> {onX ? `Approve & Post as ${selectedAccount}` : `Approve, copy and open ${site}${selectedAccount ? ` as ${selectedAccount}` : ''}`}
                     </button>
                     <button
                       type="button"
@@ -492,9 +517,9 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                   <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => onClaim(post.id)}>
                     Claim (15m lock)
                   </button>
-                ) : mine ? (
+                ) : mine || canApprove ? (
                   <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => onRelease(post.id)}>
-                    Release lock
+                    {mine ? 'Release lock' : `Release ${owner?.name || post.ownerName || 'this'}'s lock`}
                   </button>
                 ) : null}
               </div>
@@ -519,24 +544,24 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 </div>
               )}
 
-              <select
-                aria-label="Select company X account"
+              {accounts.length > 0 && <select
+                aria-label="Account to post from"
                 className="btn"
                 style={{ width: '100%', marginBottom: 8 }}
                 disabled={lockedByOther}
                 value={selectedAccount}
                 onChange={(e) => onChangeAccount(e.target.value)}
               >
-                {authorizedAccounts.map((acc) => (
+                {accounts.map((acc) => (
                   <option key={acc.id} value={acc.name}>
-                    {acc.name} ({acc.repliesToday}/{acc.dailyCap} today · {acc.tokenHealth})
+                    Post as {acc.name}{acc.department && ` (${acc.department})`}
                   </option>
                 ))}
-              </select>
+              </select>}
 
               <textarea
                 className="reply-textarea"
-                maxLength={280}
+                maxLength={maxLength}
                 disabled={lockedByOther}
                 placeholder="Write a helpful reply in our brand voice..."
                 value={draftText}
@@ -546,14 +571,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 11.5, color: 'var(--muted)', marginTop: 6 }}>
                 <span>
                   {lockedByOther ? (
-                    <><Lock size={11} style={{ verticalAlign: '-1px' }} /> Locked by {owner?.name} ({formatCountdown(post.lockUntil - nowMs)})</>
+                    <><Lock size={11} style={{ verticalAlign: '-1px' }} /> Locked by {owner?.name || post.ownerName}{post.lockUntil > 0 && ` (${formatCountdown(post.lockUntil - nowMs)})`}</>
                   ) : post.status === 'Claimed' ? (
-                    <><Clock size={11} style={{ verticalAlign: '-1px' }} /> Your lock expires in {formatCountdown(post.lockUntil - nowMs)}</>
+                    <><Clock size={11} style={{ verticalAlign: '-1px' }} /> {post.lockUntil > 0 ? `Your lock expires in ${formatCountdown(post.lockUntil - nowMs)}` : 'Opened in X. This updates once the reply is live.'}</>
                   ) : (
                     'Mandatory approval required before posting'
                   )}
                 </span>
-                <span>{draftText.length}/280</span>
+                <span>{draftText.length}/{maxLength}</span>
               </div>
 
               {draftText.trim() && (
@@ -567,7 +592,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                       <CheckCircle2 size={13} /> Original phrasing verified
                     </div>
                   )}
-                  {hasUrl && (
+                  {onX && hasUrl && (
                     <div style={{ color: 'var(--amber)', display: 'flex', gap: 5, alignItems: 'center', marginTop: 4 }}>
                       <AlertTriangle size={13} /> Link warning: API replies with URLs cost $0.20 instead of $0.015.
                     </div>
@@ -587,6 +612,26 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               </div>
             </div>
           )}
+
+          <SuggestionPanel
+            key={`suggestions-${workKey(post)}`}
+            threadKey={workKey(post)}
+            refreshKey={post.workRev}
+            actor={actor}
+            teamMembers={teamMembers}
+            forName={post.ownerId !== null ? owner?.name || post.ownerName || '' : ''}
+            canSuggest={!mine}
+            max={maxLength}
+            onNotify={onNotify}
+            onSuggest={(text) => teamFeed.add({ kind: 'reply', text, post })}
+            onUse={post.status === 'New' || (post.status === 'Claimed' && mine) ? (note) => {
+              onChangeDraftText(note.text);
+              onNotify(`${note.userName}'s suggestion is in your reply box`);
+              void teamFeed.use(note.id).catch(() => {});
+            } : undefined}
+          />
+
+          {canApprove && <ActivityList key={workKey(post)} title="Who did what on this post" post={workKey(post)} refreshKey={post.workRev} />}
         </div>
       </div>
     </div>

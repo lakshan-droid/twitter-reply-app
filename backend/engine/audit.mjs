@@ -1,4 +1,5 @@
 // Engine audit log (engine actions: settings, watchlists, sources, learning runs).
+import { recordActivity } from './activity.mjs';
 import { getDb } from './db.mjs';
 
 export const SYSTEM_ACTOR = { id: null, name: 'System', role: 'System' };
@@ -16,6 +17,7 @@ export async function writeAudit({ actor = SYSTEM_ACTOR, action, target = '', ac
     account,
     ip || ''
   );
+  await recordActivity(db, { user: actor || SYSTEM_ACTOR, kind: 'settings', action: 'settings_changed', detail: { what: action, target }, ip });
 }
 
 function formatTime(iso) {

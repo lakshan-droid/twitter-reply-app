@@ -1,6 +1,5 @@
 import {
   AdminSettings,
-  AuditEvent,
   CategoryThreshold,
   ConnectedAccount,
   TeamMember,
@@ -228,7 +227,6 @@ export const INITIAL_WATCHLIST: WatchlistAccount[] = [
 
 export const INITIAL_POSTS: TweetPost[] = [];
 
-export const INITIAL_AUDIT: AuditEvent[] = [];
 
 export const INITIAL_THRESHOLDS: CategoryThreshold[] = [
   { category: 'Vibe coding', minLikes: 150, minViews: 8000, minVelocity: 80 },

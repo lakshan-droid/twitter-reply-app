@@ -407,6 +407,166 @@ function schema(d) {
         `CREATE INDEX IF NOT EXISTS idx_engine_brain_messages_user ON engine_brain_messages(user_id, archived, id)`,
       ],
     },
+    {
+      version: 8,
+      name: 'activity manager: who did what, and claims decided by the server',
+      statements: [
+        // Only ever added to (backend/engine/activity.mjs).
+        `CREATE TABLE IF NOT EXISTS engine_activity (
+          id ${ID},
+          at TEXT NOT NULL,
+          at_ms ${INT} NOT NULL,
+          user_id ${INT},
+          user_name TEXT NOT NULL,
+          user_role TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          action TEXT NOT NULL,
+          platform TEXT,
+          post_key TEXT,
+          post_label TEXT,
+          post_url TEXT,
+          subject_id ${INT},
+          subject_name TEXT,
+          detail TEXT NOT NULL DEFAULT '{}',
+          ip TEXT NOT NULL DEFAULT ''
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_activity_time ON engine_activity(at_ms)`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_activity_user ON engine_activity(user_id, id)`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_activity_subject ON engine_activity(subject_id, id)`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_activity_post ON engine_activity(post_key, id)`,
+        // rev: time of the last change in ms, always increasing; also guards against two people changing a post at once.
+        `CREATE TABLE IF NOT EXISTS engine_work (
+          post_key TEXT PRIMARY KEY,
+          platform TEXT NOT NULL,
+          x_post_id TEXT,
+          post_url TEXT NOT NULL,
+          post_label TEXT,
+          payload TEXT NOT NULL DEFAULT '{}',
+          removed ${INT} NOT NULL DEFAULT 0,
+          status TEXT NOT NULL DEFAULT 'New',
+          owner_id ${INT},
+          owner_name TEXT,
+          lock_until ${INT} NOT NULL DEFAULT 0,
+          posting_until ${INT} NOT NULL DEFAULT 0,
+          draft_text TEXT,
+          reply_account TEXT,
+          approver_id ${INT},
+          rejection_reason TEXT,
+          intent_url TEXT,
+          handoff_at TEXT,
+          handoff_by ${INT},
+          proof_url TEXT,
+          lane TEXT,
+          done_at TEXT,
+          rev ${INT} NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_work_rev ON engine_work(rev)`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_work_x ON engine_work(x_post_id)`,
+        `CREATE TABLE IF NOT EXISTS engine_presence (
+          user_id ${INT} PRIMARY KEY,
+          user_name TEXT NOT NULL,
+          last_seen_ms ${INT} NOT NULL
+        )`,
+      ],
+    },
+    {
+      version: 9,
+      name: 'team feed: suggested replies, post ideas and shared links',
+      statements: [
+        // thread_key: the post being answered (engine_work.post_key), or "note:<id>" for an idea or link and its comments.
+        `CREATE TABLE IF NOT EXISTS engine_notes (
+          id ${ID},
+          thread_key TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          body TEXT NOT NULL,
+          link TEXT,
+          platform TEXT,
+          user_id ${INT} NOT NULL,
+          user_name TEXT NOT NULL,
+          at_ms ${INT} NOT NULL,
+          used_by_id ${INT},
+          used_by_name TEXT,
+          deleted ${INT} NOT NULL DEFAULT 0
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_notes_thread ON engine_notes(thread_key, id)`,
+        `ALTER TABLE engine_work ADD COLUMN suggestions ${INT} NOT NULL DEFAULT 0`,
+      ],
+    },
+    {
+      version: 10,
+      name: 'world feed: posts from Reddit, LinkedIn, Hacker News and other sites',
+      statements: [
+        `CREATE TABLE IF NOT EXISTS engine_world_items (
+          id ${ID},
+          platform TEXT NOT NULL,
+          guid TEXT NOT NULL,
+          work_key TEXT NOT NULL,
+          url TEXT NOT NULL,
+          title TEXT NOT NULL,
+          body TEXT NOT NULL DEFAULT '',
+          author TEXT NOT NULL DEFAULT '',
+          community TEXT NOT NULL DEFAULT '',
+          likes ${INT},
+          comments ${INT},
+          topics TEXT NOT NULL DEFAULT '[]',
+          about_ai ${INT} NOT NULL DEFAULT 0,
+          at_ms ${INT} NOT NULL,
+          seen_ms ${INT} NOT NULL,
+          UNIQUE(platform, guid)
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_world_items_time ON engine_world_items(at_ms)`,
+        // next_ms: when the source may be read again; also decides which caller reads it.
+        `CREATE TABLE IF NOT EXISTS engine_world_sources (
+          id TEXT PRIMARY KEY,
+          next_ms ${INT} NOT NULL DEFAULT 0,
+          ok_ms ${INT},
+          error TEXT
+        )`,
+        // paid: Reddit reads bought that day, in 1/100000 USD.
+        `CREATE TABLE IF NOT EXISTS engine_world_spend (
+          day TEXT PRIMARY KEY,
+          free_reads ${INT} NOT NULL DEFAULT 0,
+          paid ${INT} NOT NULL DEFAULT 0
+        )`,
+      ],
+    },
+    {
+      version: 11,
+      name: 'new posts written by the team',
+      statements: [
+        `CREATE TABLE IF NOT EXISTS engine_own_posts (
+          id TEXT PRIMARY KEY,
+          body TEXT NOT NULL,
+          account TEXT,
+          status TEXT NOT NULL DEFAULT 'draft',
+          reason TEXT,
+          author_id ${INT} NOT NULL,
+          author_name TEXT NOT NULL,
+          approver_id ${INT},
+          url TEXT,
+          posting_until ${INT} NOT NULL DEFAULT 0,
+          rev ${INT} NOT NULL DEFAULT 1,
+          deleted ${INT} NOT NULL DEFAULT 0,
+          updated_ms ${INT} NOT NULL
+        )`,
+        `CREATE INDEX IF NOT EXISTS idx_engine_own_posts_status ON engine_own_posts(status, updated_ms)`,
+      ],
+    },
+    {
+      version: 12,
+      name: 'new posts on other sites',
+      statements: [
+        "ALTER TABLE engine_own_posts ADD COLUMN platform TEXT NOT NULL DEFAULT 'x'",
+        'ALTER TABLE engine_own_posts ADD COLUMN account_id TEXT',
+        // JSON: pictures or a video, a title, and whether the approver changed the text.
+        'ALTER TABLE engine_own_posts ADD COLUMN extra TEXT',
+        'ALTER TABLE engine_own_posts ADD COLUMN approver_name TEXT',
+        // send_key: makes sending the same post twice impossible. sending_id: the post at Zernio.
+        'ALTER TABLE engine_own_posts ADD COLUMN send_key TEXT',
+        'ALTER TABLE engine_own_posts ADD COLUMN sending_id TEXT',
+        `ALTER TABLE engine_own_posts ADD COLUMN sending_ms ${INT} NOT NULL DEFAULT 0`,
+      ],
+    },
   ];
 }
 
