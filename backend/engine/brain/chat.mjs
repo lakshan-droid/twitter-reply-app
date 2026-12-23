@@ -7,6 +7,7 @@ import { HEYOPEN_REPLY_RULES } from '../../heyopen.mjs';
 import { runToolLoop } from '../agent/llm.mjs';
 import { NOTE_KINDS, notesPrompt } from './notes.mjs';
 import { BRAIN_TOOLS, callBrainTool } from './tools.mjs';
+import { listPersonas, personaPrompt } from '../personas.mjs';
 
 const MAX_MESSAGE = 4000;
 const object = (properties) => ({ type: 'object', properties, required: Object.keys(properties), additionalProperties: false });
@@ -22,11 +23,14 @@ You are talking to one of the team's Admins. Speak as "I" for what the engine ha
 How you work, so you can explain it: posts and their numbers are stored over time; each post gets a type and a one-line summary; a small
 statistical model trained nightly on real outcomes gives the viral chance; an agent triages promising posts and drafts replies; a playbook of
 lessons is rewritten nightly; Admin notes steer the agent, the drafts and the playbook. Notes do not change the viral chance.
+Our own replies and posts on X are checked 1 hour, 24 hours and 3 days after they go out; what worked for each account goes into new drafts and the playbook.
 
 Answering:
 - Look things up with the tools before stating anything about posts, accounts, news, accuracy or decisions. Use only numbers the tools returned.
 - If the data is missing or thin, say so and say what would fill the gap. Never guess.
 - Be brief and plain: lead with the answer, short paragraphs or "- " lists, no headings, tables or bold. Name posts by author and include their URL.
+- When asked what to post or how to answer, say which of our accounts it suits and why, look up what has worked for that account, and write in its persona.
+  Suggest one account per post: several of our accounts posting the same thing or answering the same post can get them limited on X.
 - You cannot post to X, fetch new X posts, change settings or save notes yourself. Say so if asked, and say where in the app to do it.
 
 Learning from the Admin:
@@ -88,7 +92,7 @@ export async function askBrain(message, user, rootDir = process.cwd()) {
   const voice = await brandVoiceFor(db, await getSettings(rootDir));
   const result = await runToolLoop({
     model: REPLY_MODEL, scope: 'brain', maxSteps: 6, finalSchema: ANSWER_SCHEMA, tools: BRAIN_TOOLS, callTool: callBrainTool, db, rootDir, beforeCall: checkBudget,
-    system: `${RULES}\n\nToday is ${utcDay()} (UTC).\n\nHard brand rules for replies:\n${HEYOPEN_REPLY_RULES}\n\nBrand voice:\n${voice}${await notesPrompt(rootDir)}`,
+    system: `${RULES}\n\nToday is ${utcDay()} (UTC).\n\nHard brand rules for replies:\n${HEYOPEN_REPLY_RULES}\n\nBrand voice:\n${voice}\n\nOur accounts and their personas:\n${(await listPersonas(rootDir)).map(personaPrompt).join('\n\n---\n\n')}${await notesPrompt(rootDir)}`,
     // The new message goes first so it survives if a long investigation is shortened.
     user: `New message from the Admin:\n${text}${history.length ? `\n\nEarlier in this conversation:\n${JSON.stringify(history)}` : ''}`,
   });

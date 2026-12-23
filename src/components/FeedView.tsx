@@ -1,4 +1,6 @@
 import React, { useEffect, useState } from 'react';
+import { PostMedia } from './PostMedia';
+import { Image as ImageIcon } from 'lucide-react';
 import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
   ArrowUpRight,
@@ -420,6 +422,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                         >
                           {post.text}
                         </div>
+                        {Boolean(post.media?.length) && <small className="pm-note"><ImageIcon size={12} aria-hidden="true" /> {post.media!.some((m) => m.type !== 'photo') ? 'Video' : post.media!.length > 1 ? `${post.media!.length} pictures` : 'Picture'}</small>}
                       </td>
                       <td>
                         <span
@@ -597,6 +600,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   </div>
 
                   <p style={{ margin: '0 0 12px', fontSize: 13 }}>{post.text}</p>
+                  <PostMedia post={post} preview />
 
                   <div
                     style={{

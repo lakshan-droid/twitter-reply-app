@@ -149,13 +149,21 @@ export interface TweetPost {
   format?: string | null;
   starred?: boolean;
   watchlistName?: string | null;
+  /** Pictures and videos in the post, from X. */
+  media?: XMedia[];
   /** Claude-written suggestions: style of each, when and by which model, and status. */
   aiStyles?: string[];
   aiGeneratedAt?: string | null;
   aiModel?: string | null;
   aiStatus?: 'working' | 'ready' | 'error' | null;
+  /** The one of our accounts the suggestions are written for, like '@name', and why the AI chose it. */
+  aiAccount?: string | null;
+  aiAccountWhy?: string | null;
   aiError?: string | null;
 }
+
+/** `image` is the picture itself, or the still of a video. */
+export interface XMedia { type: 'photo' | 'video' | 'animated_gif'; image: string; video?: string; w: number; h: number; alt: string }
 
 /** The server's record of the team's work on one post. */
 export interface WorkItem {
@@ -287,6 +295,34 @@ export interface ConnectedSites {
 }
 
 /** A new post written by the team: a private draft, or waiting for approval. */
+export interface PostSource { url: string; author: string; draft: string }
+
+/** Who an X account is and how it talks. `checked` is false for our first draft. */
+export interface Persona {
+  handle: string;
+  name: string;
+  role: string;
+  voice: string;
+  topics: string;
+  avoid: string;
+  facts: string;
+  examples: string;
+  checked: boolean;
+}
+
+/** New posts of our own, written from a post that is doing well. */
+export interface OurVersions {
+  account: string;
+  name: string;
+  checked: boolean;
+  fits: boolean;
+  works: string;
+  reason: string;
+  versions: { angle: string; text: string; check: string[] }[];
+  /** Accounts that already have a version of the same post. */
+  already: string[];
+}
+
 export interface OwnPost {
   id: string;
   text: string;
@@ -297,6 +333,8 @@ export interface OwnPost {
   accountId: string | null;
   media: PostMedia[];
   title: string;
+  /** The post this is our own version of. */
+  from: PostSource | null;
   /** Why an Admin sent it back, or why it could not be posted. */
   reason: string | null;
   authorId: number;
@@ -318,6 +356,31 @@ export interface PostedItem {
   postKey: string | null;
   postUrl: string | null;
   postLabel: string | null;
+  /** Its numbers on X at the last check, or gone when it was deleted there. */
+  result?: { gone?: boolean; views?: number; likes?: number; replies?: number; checkedAt?: string } | null;
+}
+
+export interface OurResultCard { url: string; kind: 'reply' | 'post'; text: string; views: number; likes: number; replies: number; postedAt: string; answered?: string }
+export interface OurPattern { trait: string; times: number; n: number; others: number }
+/** How our own replies and posts on X did, compared a day after they went out. */
+export interface OurResults {
+  days: number;
+  /** Posts with numbers from at least a day after posting. */
+  known: number;
+  waiting: number;
+  /** Posts whose next check should have happened already. */
+  due: number;
+  checkedAt: string | null;
+  accounts: Array<{
+    account: string;
+    replies: { n: number; views: number | null; likes: number | null };
+    posts: { n: number; views: number | null; likes: number | null };
+    best: OurResultCard[];
+    weak: OurResultCard[];
+    patterns: OurPattern[];
+    waiting: number;
+  }>;
+  patterns: OurPattern[];
 }
 
 export interface PostedPage {

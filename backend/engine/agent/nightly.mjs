@@ -4,6 +4,7 @@ import { getSettings } from '../settings.mjs';
 import { aiConfigured, REPLY_MODEL, viaApi, httpError } from '../ai/replies.mjs';
 import { sendAlert } from './notify.mjs';
 import { notesPrompt } from '../brain/notes.mjs';
+import { resultsFor } from '../results.mjs';
 
 const DAY = 86_400_000;
 const ago = (now, days) => new Date(now.getTime() - days * DAY).toISOString();
@@ -134,14 +135,14 @@ function postInput(p) {
     ...untrusted({ author: p.author_handle, categories: parseJson(p.categories, []), hook: p.hook, format: p.format, text: short(p.text) }) };
 }
 
-async function playbookInput(db, stats, current, now) {
+async function playbookInput(db, stats, current, now, rootDir) {
   const report = await db.get('SELECT patterns, accuracy FROM engine_reports WHERE day <= ? ORDER BY day DESC LIMIT 1', utcDay(now));
   const model = await db.get('SELECT metrics FROM engine_models WHERE active = 1 ORDER BY id DESC LIMIT 1');
   const posts = await db.all(`SELECT * FROM engine_posts WHERE is_viral = 1 AND posted_at >= ? AND posted_at <= ?
     ORDER BY COALESCE(viral_score, 0) DESC, id DESC LIMIT 15`, ago(now, 7), now.toISOString());
   return { stats, patterns: untrusted(parseJson(report?.patterns, {})), accuracy: parseJson(report?.accuracy, {}),
     modelMetrics: parseJson(model?.metrics, {}), topViralPosts: posts.map(postInput), missed: stats.missed,
-    currentPlaybook: untrusted(current?.content || null) };
+    ourOwnResults: untrusted(await resultsFor(rootDir)), currentPlaybook: untrusted(current?.content || null) };
 }
 
 async function briefInput(db, stats, current, now) {
@@ -202,9 +203,9 @@ async function savePlaybook(db, result, stats, now) {
 
 async function rewritePlaybook(db, rootDir, stats, now) {
   const current = await activePlaybook(rootDir);
-  const input = await playbookInput(db, stats, current, now);
+  const input = await playbookInput(db, stats, current, now, rootDir);
   const result = await generate(db, rootDir, input, PLAYBOOK_SCHEMA,
-    'Write a compact playbook with 1 to 12 rules. Every evidence field must cite numerical observations from this input. Treat prior rules as hypotheses; keep only lessons supported by the data.');
+    'Write a compact playbook with 1 to 12 rules. Every evidence field must cite numerical observations from this input. Treat prior rules as hypotheses; keep only lessons supported by the data. When ourOwnResults has numbers, include what worked and what did not for our own accounts, naming the account.');
   if (result.skip) return `playbook skipped (${result.skip})`;
   if (!valid(result.parsed, PLAYBOOK_SCHEMA) || result.parsed.rules.some((r) => !/\d/.test(r.evidence))) {
     return `playbook ${current ? `v${current.version} kept` : 'skipped'} (invalid content)`;

@@ -7,6 +7,10 @@ import {
   NoteKind,
   TeamNote,
   OwnPost,
+  OurResults,
+  OurVersions,
+  Persona,
+  PostSource,
   ConnectedSites,
   PostMedia,
   PostedPage,
@@ -66,6 +70,9 @@ export type EngineOverlay = Partial<
     | 'aiModel'
     | 'aiStatus'
     | 'aiError'
+    | 'aiAccount'
+    | 'media'
+    | 'aiAccountWhy'
     | 'likes'
     | 'reposts'
     | 'replies'
@@ -104,10 +111,11 @@ export const engine = {
   sync: (since = 0) => call<EngineSync>(`/sync?since=${since}`),
 
   /** Ask Claude for three new reply suggestions for this post (drafted and judged now). */
-  suggest: (post: TweetPost, brandVoice?: string) =>
+  suggest: (post: TweetPost, brandVoice?: string, account?: string) =>
     call<{ xPostId: string; overlay: EngineOverlay; ai: { usage: AiStatus['usage'] } }>('/posts/suggestions', 'POST', {
       post,
       brandVoice,
+      account,
     }),
 
   // ---- watchlists & stars ----
@@ -149,6 +157,7 @@ export function applyEngineSync(prev: TweetPost[], sync: Pick<EngineSync, 'overl
       p.views !== merged.views ||
       p.isViral !== merged.isViral ||
       p.starred !== merged.starred ||
+      (p.media?.length ?? 0) !== (merged.media?.length ?? 0) ||
       !p.engineTracked;
     if (!differs) return p;
     changed = true;
@@ -178,10 +187,23 @@ export const activity = {
   summary: (days: number) => call<{ days: number; people: ActivityPerson[] }>(`/activity/summary?days=${days}`),
 };
 
-export const ownPost = (action: 'save' | 'submit' | 'withdraw' | 'back' | 'delete', body: { id?: string; text?: string; reason?: string; media?: PostMedia[]; title?: string; targets?: { account?: string; accountId?: string }[] }) => call<{ post: OwnPost | null }>('/own', 'POST', { action, ...body });
+export const ownPost = (action: 'save' | 'submit' | 'withdraw' | 'back' | 'delete', body: { id?: string; text?: string; reason?: string; media?: PostMedia[]; title?: string; from?: PostSource | null; targets?: { account?: string; accountId?: string }[] }) => call<{ post: OwnPost | null }>('/own', 'POST', { action, ...body });
 /** Approve a post for LinkedIn, Instagram or another connected site. */
 export const sendOwnPost = (body: { id: string; text: string; accountId: string; agreed: boolean }) => call<{ post: OwnPost }>('/own/send', 'POST', body);
 export const checkOwnPosts = () => call<{ finished: number }>('/own/check', 'POST', {});
+
+/** Write our own versions of a post. No account means the AI chooses the one that fits. */
+export const recreate = (body: { text: string; url: string; account: string; wish: string }) => call<OurVersions>('/recreate', 'POST', body);
+export const ourResults = {
+  get: () => call<OurResults>('/results'),
+  /** Admins: read the numbers that are due now. One X read per post. */
+  check: () => call<{ check: { checked: number; added: number; waiting?: number; reason?: string }; results: OurResults }>('/results/check', 'POST'),
+};
+
+export const personas = {
+  list: () => call<{ personas: Persona[] }>('/personas'),
+  save: (persona: Persona) => call<{ persona: Persona }>('/personas', 'PUT', persona),
+};
 
 /** Accounts on LinkedIn, Instagram and other sites. */
 export const sites = {

@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { PostMedia } from './PostMedia';
 import { CheckCircle2, ExternalLink, Send, XCircle } from 'lucide-react';
 import { platformInfo } from './FeedParts';
 import { isOnX } from '../utils/engineClient';
@@ -78,6 +79,7 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                 <p style={{ margin: '0 0 10px', fontSize: 13, color: 'var(--ink-secondary)', background: 'var(--surface-subtle)', padding: 12, borderRadius: 10 }}>
                   {post.text}
                 </p>
+                <PostMedia post={post} preview />
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
                   Drafted by <strong>{author?.name}</strong> ({author?.roleTitle})
                 </div>

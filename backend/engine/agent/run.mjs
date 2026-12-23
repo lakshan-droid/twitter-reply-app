@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { getDb, getState, nowIso, parseJson, utcDay } from '../db.mjs';
 import { getSettings } from '../settings.mjs';
-import { aiConfigured, brandVoiceFor, estimateCostUsd, JUDGE_MODEL, preferCleanSuggestions,
+import { aiConfigured, brandVoiceFor, estimateCostUsd, guardFor, PERSONA_RULES, JUDGE_MODEL, preferCleanSuggestions,
   REPLY_MODEL, SYSTEM_RULES, viaApi } from '../ai/replies.mjs';
-import { applyReplyGuards } from '../../heyopen.mjs';
+import { cleanHandle, listPersonas, personaPrompt } from '../personas.mjs';
+import { resultsFor } from '../results.mjs';
 import { TOOLS, callTool } from '../mcp/tools.mjs';
 import { matchesSchema, runToolLoop } from './llm.mjs';
 import { sendAlert } from './notify.mjs';
@@ -15,6 +16,7 @@ const decisionFields = { priority: { type: 'integer', minimum: 0, maximum: 3 },
   decision: { type: 'string', enum: ['skip', 'watch', 'reply'] } };
 const TRIAGE_SCHEMA = object({ ...decisionFields, reason: string });
 const DEEP_SCHEMA = object({ ...decisionFields, whyNow: { ...string, maxLength: 280 }, angle: string,
+  account: string, accountReason: string,
   drafts: { type: 'array', minItems: 3, maxItems: 3, items: object({ style: string,
     text: { ...string, maxLength: 280 }, reason: string }) } });
 const READ_TOOLS = TOOLS.filter((tool) => tool.name !== 'save_draft');
@@ -137,6 +139,8 @@ export async function runAgentCycle(rootDir = process.cwd()) {
     } catch { /* A missing or unavailable playbook must not block the agent. */ }
     const voice = await brandVoiceFor(db, await getSettings(rootDir));
     const notes = await notesPrompt(rootDir);
+    const personas = await listPersonas(rootDir);
+    const ourResults = await resultsFor(rootDir);
     const groups = new Map();
     for (const event of claimed) {
       const key = event.post_id != null ? `post:${event.post_id}` : `story:${event.story_id}`;
@@ -174,26 +178,31 @@ Active playbook (guidance only): ${JSON.stringify(playbook?.content || null)}${n
             runId = await newRun(db, event, stage);
             result = null;
             result = await runToolLoop({ model: REPLY_MODEL, system: `${SYSTEM_RULES}\nBrand voice:\n${voice}
+${PERSONA_RULES}
+Our accounts:\n${personas.map(personaPrompt).join('\n\n---\n\n')}
 Active playbook (guidance only; hard rules take precedence): ${JSON.stringify(playbook?.content || null)}
 Check post history, similar posts, account profile and stored news with the available tools before deciding.
 You never publish or call X. Make a final skip/watch/reply decision. Return exactly three distinct drafts
 with style, text and reason, each at most 280 characters, best first. This replaces the five-candidate instruction.
-Explain why now in at most 280 characters and give the angle.${notes}`, user, tools: READ_TOOLS, callTool,
+Explain why now in at most 280 characters and give the angle. Name the account the drafts are written for and why it suits the post.${notes}`,
+            user: ourResults ? JSON.stringify({ ...JSON.parse(user), ourResults }) : user, tools: READ_TOOLS, callTool,
             finalSchema: DEEP_SCHEMA, db, rootDir, beforeCall: async () => {
               await heartbeat();
               await checkLimits(rootDir, 'deep', true);
             } });
-            const clean = result.parsed.drafts.map((draft) => ({ ...draft, ...applyReplyGuards(draft.text) }))
+            const persona = personas.find((x) => x.handle.toLowerCase() === cleanHandle(result.parsed.account).toLowerCase());
+            const clean = result.parsed.drafts.map((draft) => ({ ...draft, ...guardFor(draft.text, persona?.handle) }))
               .filter((draft) => !draft.violations.length && draft.text.trim() && [...draft.text].length <= 280 && !draft.text.includes('\u2014'));
             result.parsed.drafts = preferCleanSuggestions(clean, clean);
             await finishRun(db, runId, result, null, playbook);
             const p = result.parsed;
             if (p.decision === 'reply' && p.drafts.length) {
               await db.run(`UPDATE engine_posts SET ai_suggestions = ?, ai_styles = ?, ai_reasons = ?, ai_generated_at = ?,
-                ai_model = ?, ai_status = 'ready', ai_error = NULL, ai_requested_at = NULL
+                ai_model = ?, ai_account = ?, ai_account_why = ?, ai_status = 'ready', ai_error = NULL, ai_requested_at = NULL
                 WHERE id = ? AND (ai_generated_at IS NULL OR ai_generated_at <= ?)`,
               JSON.stringify(p.drafts.map((d) => d.text)), JSON.stringify(p.drafts.map((d) => d.style)),
-              JSON.stringify(p.drafts.map((d) => d.reason)), nowIso(), result.model, subject.post.id, ago(1));
+              JSON.stringify(p.drafts.map((d) => d.reason)), nowIso(), result.model,
+              persona ? `@${persona.handle}` : null, persona ? p.accountReason.slice(0, 240) : null, subject.post.id, ago(1));
             }
             await db.run(`UPDATE engine_posts SET agent_priority = ?, agent_why = ?, agent_run_at = ? WHERE id = ?`,
               p.priority, p.whyNow, nowIso(), subject.post.id);

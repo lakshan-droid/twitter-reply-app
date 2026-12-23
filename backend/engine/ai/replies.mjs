@@ -9,7 +9,9 @@ import { getSettings, updateSettings } from '../settings.mjs';
 import { loadEnvFile } from '../../xApi.mjs';
 import { notesPrompt } from '../brain/notes.mjs';
 import { keywordHits } from '../news/text.mjs';
-import { applyReplyGuards, heyOpenThemesFor, HEYOPEN_REPLY_RULES } from '../../heyopen.mjs';
+import { cleanHandle, listPersonas, personaPrompt } from '../personas.mjs';
+import { resultsFor } from '../results.mjs';
+import { applyReplyGuards, BRAND_HANDLE, heyOpenThemesFor, HEYOPEN_REPLY_RULES } from '../../heyopen.mjs';
 
 export const REPLY_MODEL = 'claude-opus-5-5';
 export const JUDGE_MODEL = 'claude-haiku-5-5';
@@ -38,6 +40,16 @@ const SCHEMA = {
   required: ['suggestions'],
   additionalProperties: false,
 };
+/** With personas, the AI first says which of our accounts should answer. */
+const PERSONA_SCHEMA = {
+  ...SCHEMA,
+  properties: {
+    account: { type: 'string', description: 'The account all five replies are written for, without @.' },
+    accountReason: { type: 'string', description: 'One short sentence: why this account suits the post.' },
+    ...SCHEMA.properties,
+  },
+  required: ['account', 'accountReason', ...SCHEMA.required],
+};
 
 // Stable instructions first; everything that changes per post goes in the user turn.
 const BASE_RULES = `You write replies to posts on X for a company's account. The goal is to be one of the first, most useful replies under a post that is taking off, so people who read the thread notice the account.
@@ -59,6 +71,18 @@ Rules:
 
 // The Hey Open rules are not editable in Admin settings, so the brand voice field cannot switch them off.
 export const SYSTEM_RULES = `${BASE_RULES}\n\n${HEYOPEN_REPLY_RULES}`;
+
+/** How the accounts' personas are used, for the reply writer and the agent. */
+export const PERSONA_RULES = `We have several accounts, each with a persona. A post is answered by one of them only: the one whose role and topics suit it best, or the one asked for.
+Write every reply as that account. Its persona decides the tone, length, capitals, emoji and whether it says "I" or "we"; the rules on accuracy, links, hashtags, dashes and company mentions are stronger.
+Only the persona's true facts may be told as first-hand experience. Prefer what has worked for that account before.`;
+
+/** Clean a text for the account it goes out from: the company account does not tag itself. */
+export function guardFor(text, handle) {
+  const out = applyReplyGuards(text);
+  if (String(handle || '').replace(/^@/, '').toLowerCase() !== BRAND_HANDLE) return out;
+  return { text: out.text.replace(/@heyopenai\b/gi, 'HeyOpen'), violations: out.violations.filter((v) => !/more than once/.test(v)) };
+}
 
 export function httpError(status, message) {
   const err = new Error(message);
@@ -112,7 +136,7 @@ export function getClient(rootDir) {
   return new Anthropic({ ...auth, baseURL: env.ANTHROPIC_BASE_URL || undefined, maxRetries: 2, timeout: 60_000 });
 }
 
-export const OPENLEDGER_BASE_URL = 'https://open-chat-gateway.openledger.dev/v1';
+export const OPENLEDGER_BASE_URL = 'https://gateway.heyopen.dev/v1';
 
 /**
  * The OpenAI-compatible gateway to use (OpenLedger first, then OpenRouter), or null for the Anthropic API.
@@ -316,14 +340,14 @@ export async function viaApi({ model, rules, voice, user, schema, db, rootDir, s
   }
 }
 
-function readCandidates(parsed) {
+function readCandidates(parsed, handle) {
   const candidates = parsed?.suggestions;
   if (!Array.isArray(candidates) || candidates.length !== 5 || candidates.some((s) =>
     !STYLES.includes(s?.style) || typeof s.text !== 'string' || !s.text.trim())) {
     throw httpError(502, 'Claude did not return five valid suggestions; try again.');
   }
   return candidates.map((s) => {
-    const { text, violations } = applyReplyGuards(s.text);
+    const { text, violations } = guardFor(s.text, handle);
     return { style: s.style, text: text.length > 280 ? `${text.slice(0, 277).trimEnd()}…` : text, violations };
   });
 }
@@ -395,6 +419,8 @@ async function postBrief(db, post) {
     `Topics: ${parseJson(post.categories, []).join(', ') || 'unknown'}`,
   ];
   if (post.post_type) lines.push(`Post type: ${post.post_type}${post.post_about ? ` (${post.post_about})` : ''}`);
+  const media = parseJson(post.media, []);
+  if (media.length) lines.push(`Attached: ${media.map((m) => `${m.type === 'photo' ? 'a picture' : 'a video'}${m.alt ? ` described as "${m.alt.slice(0, 200)}"` : ''}`).join(', ')}. You cannot see it, so do not claim to know what it shows beyond this.`);
   const themes = heyOpenThemesFor(post.text, post.author_handle).map((t) => t.replace(/^Hey Open: /, ''));
   if (themes.length) lines.push(`Hey Open themes in this post: ${themes.join(', ')}`);
   // Outside news this post is about, if any (helps the replies be specific and timely).
@@ -417,7 +443,7 @@ async function postBrief(db, post) {
  * Write (or rewrite) the three suggestions for one post. Returns the stored suggestions.
  * reason: 'auto' (worker) or 'manual' (someone clicked Generate).
  */
-export async function generateSuggestions(postId, { reason = 'manual', rootDir = process.cwd() } = {}) {
+export async function generateSuggestions(postId, { reason = 'manual', account = '', rootDir = process.cwd() } = {}) {
   const db = await getDb(rootDir);
   const post = await db.get('SELECT * FROM engine_posts WHERE id = ?', Number(postId));
   if (!post) throw httpError(404, 'Post not found.');
@@ -427,17 +453,30 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
     throw httpError(429, `Daily limit of ${settings.aiDailyLimit} AI calls reached (each set needs two calls). An Admin can raise it in Settings.`);
   }
 
+  const personas = await listPersonas(rootDir);
+  const find = (handle) => personas.find((p) => p.handle.toLowerCase() === cleanHandle(handle).toLowerCase());
+  const one = account ? find(account) : null;
+  if (account && !one) throw httpError(400, 'This account has no persona yet. An Admin can add one under Accounts & Team.');
+
   await db.run(`UPDATE engine_posts SET ai_status = 'working', ai_error = NULL WHERE id = ?`, post.id);
   try {
     const user = await postBrief(db, post);
     const voice = await brandVoiceFor(db, settings);
     const notes = await notesPrompt(rootDir);
-    const result = await viaApi({ model: REPLY_MODEL, rules: `${SYSTEM_RULES}${notes}`, voice, user, schema: SCHEMA, db, rootDir });
-    const candidates = readCandidates(result.parsed);
+    const choices = one ? [one] : personas;
+    const learned = await resultsFor(rootDir, choices.map((p) => p.handle));
+    const result = await viaApi({
+      model: REPLY_MODEL, rules: `${SYSTEM_RULES}\n\n${PERSONA_RULES}${notes}`, schema: PERSONA_SCHEMA, db, rootDir,
+      voice: `${voice}\n\n${one ? 'Answer from this account:' : 'Our accounts. Choose one:'}\n\n${choices.map(personaPrompt).join('\n\n---\n\n')}`,
+      user: learned ? `${user}\n\n<our_results>\n${learned}\n</our_results>` : user,
+    });
+    const persona = one || find(result.parsed?.account) || null;
+    const candidates = readCandidates(result.parsed, persona?.handle);
     let suggestions = candidates.slice(0, 3).map((s) => ({ ...s, reason: 'Judge unavailable; kept in draft order.' }));
     try {
       const judged = await viaApi({
-        model: JUDGE_MODEL, rules: `${SYSTEM_RULES}\n\n${JUDGE_RULES}${notes}`, voice,
+        model: JUDGE_MODEL, rules: `${SYSTEM_RULES}\n\n${JUDGE_RULES}${notes}`,
+        voice: persona ? `${voice}\n\nThe replies go out from this account, so they must sound like it:\n${personaPrompt(persona)}` : voice,
         user: JSON.stringify({ post: user, candidates: candidates.map((s, index) => ({ index, style: s.style, text: s.text,
           ...(s.violations.length ? { ruleBreaks: s.violations } : {}) })) }),
         schema: JUDGE_SCHEMA, db, rootDir,
@@ -449,13 +488,15 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
     suggestions = preferCleanSuggestions(suggestions, candidates);
 
     await db.run(
-      `UPDATE engine_posts SET ai_suggestions = ?, ai_styles = ?, ai_reasons = ?, ai_generated_at = ?, ai_model = ?, ai_status = 'ready',
+      `UPDATE engine_posts SET ai_suggestions = ?, ai_styles = ?, ai_reasons = ?, ai_generated_at = ?, ai_model = ?, ai_account = ?, ai_account_why = ?, ai_status = 'ready',
          ai_error = NULL, ai_requested_at = NULL WHERE id = ?`,
       JSON.stringify(suggestions.map((s) => s.text)),
       JSON.stringify(suggestions.map((s) => s.style)),
       JSON.stringify(suggestions.map((s) => s.reason)),
       nowIso(),
       result.model,
+      persona ? `@${persona.handle}` : null,
+      one ? null : persona && String(result.parsed.accountReason || '').trim().slice(0, 240) || null,
       post.id
     );
     return { suggestions, model: result.model, provider: compatProvider(loadEnvFile(rootDir))?.id || 'api', reason };
@@ -467,13 +508,13 @@ export async function generateSuggestions(postId, { reason = 'manual', rootDir =
 }
 
 /** Write requested suggestions directly, using the app's current brand voice. */
-export async function requestSuggestions(postId, { brandVoice, rootDir = process.cwd() } = {}) {
+export async function requestSuggestions(postId, { brandVoice, account, rootDir = process.cwd() } = {}) {
   if (!(await aiConfigured(rootDir))) throw httpError(400, "Add OPENLEDGER_API_KEY, OPENROUTER_API_KEY or ANTHROPIC_API_KEY to the server's environment.");
   if (typeof brandVoice === 'string' && brandVoice.trim()) {
     const current = await getSettings(rootDir);
     if (current.brandVoice !== brandVoice) await updateSettings({ brandVoice }, rootDir);
   }
-  return generateSuggestions(postId, { reason: 'manual', rootDir });
+  return generateSuggestions(postId, { reason: 'manual', account: cleanHandle(account), rootDir });
 }
 
 /**

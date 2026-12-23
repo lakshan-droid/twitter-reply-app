@@ -1,4 +1,5 @@
 import React from 'react';
+import { PostMedia } from './PostMedia';
 import { timeAgoLabel } from '../utils/postTime';
 import {
   ArrowUpRight,
@@ -214,6 +215,7 @@ export const RegionalTrendsView: React.FC<RegionalTrendsViewProps> = ({
                   <p style={{ margin: '0 0 12px', fontSize: 13.2, lineHeight: 1.48 }}>
                     {post.text}
                   </p>
+                  <PostMedia post={post} preview />
 
                   <div
                     style={{

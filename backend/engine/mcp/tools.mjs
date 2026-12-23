@@ -124,7 +124,7 @@ export async function callTool(name, args, rootDir) {
     }
     case 'save_draft': {
       const post = await getPost(db, args.xPostId);
-      await db.run(`UPDATE engine_posts SET ai_suggestions = ?, ai_styles = ?, ai_generated_at = ?, ai_model = 'mcp',
+      await db.run(`UPDATE engine_posts SET ai_suggestions = ?, ai_styles = ?, ai_generated_at = ?, ai_model = 'mcp', ai_account = NULL, ai_account_why = NULL,
         ai_status = 'ready', ai_error = NULL, ai_requested_at = NULL WHERE id = ?`,
       JSON.stringify(args.drafts.map((draft) => draft.text)), JSON.stringify(args.drafts.map((draft) => draft.style)), nowIso(), post.id);
       return { x_post_id: args.xPostId, saved: args.drafts.length, untrusted_text: { reason: args.reason } };

@@ -9,17 +9,20 @@ import {
   RefreshCw,
   Trash2,
   Send,
-  Sparkles,
   X,
 } from 'lucide-react';
 import { ActivityList } from './ActivityView';
+import { PostMedia } from './PostMedia';
+import { RecreatePanel } from './RecreatePanel';
 import { SuggestionPanel } from './TeamFeedView';
 import { platformInfo } from './FeedParts';
-import { AiStatus, isOnX, teamFeed, workKey } from '../utils/engineClient';
+import { pct, Tabs } from './EngineParts';
+import { AiStatus, isOnX, personas, teamFeed, workKey } from '../utils/engineClient';
 import { postedLabel, timeAgoLabel } from '../utils/postTime';
 import {
   AdminSettings,
   ConnectedAccount,
+  Persona,
   TeamMember,
   TweetPost,
 } from '../types';
@@ -33,27 +36,27 @@ import {
 const COMMENT_TYPES = [
   {
     id: 'insight',
-    label: 'Technical Insight',
+    label: 'Share an insight',
     starter: 'In production, we saw the biggest win by pairing this with ',
   },
   {
     id: 'question',
-    label: 'Ask Question',
+    label: 'Ask a question',
     starter: 'Curious how you are handling edge cases here—are you seeing ',
   },
   {
     id: 'expand',
-    label: 'Agree & Expand',
+    label: 'Agree and add',
     starter: 'Spot on. Another piece that makes a huge difference is ',
   },
   {
     id: 'data',
-    label: 'Benchmark / Data',
-    starter: 'Our benchmarks showed a ~40% latency drop when ',
+    label: 'Share a number',
+    starter: 'In our own numbers, we saw ',
   },
   {
     id: 'followup',
-    label: 'Follow-up Reply',
+    label: 'Follow up',
     starter: 'Adding a quick follow-up to our earlier note: ',
   },
 ] as const;
@@ -64,12 +67,15 @@ interface PostDrawerProps {
   actor: TeamMember;
   teamMembers: TeamMember[];
   accounts: ConnectedAccount[];
+  /** X accounts that are really connected, for posts of our own. */
+  xAccounts: ConnectedAccount[];
+  onOwnChanged: () => Promise<void>;
   adminSettings: AdminSettings;
   draftText: string;
   selectedAccount: string;
   nowMs: number;
   onClose: () => void;
-  onChangeDraftText: (text: string) => void;
+  onChangeDraftText: (text: string, account?: string) => void;
   onChangeAccount: (acc: string) => void;
   onClaim: (id: number) => void;
   onRelease: (id: number) => void;
@@ -84,7 +90,7 @@ interface PostDrawerProps {
   /** Claude reply suggestions (engine) */
   ai?: AiStatus | null;
   generatingSuggestions?: boolean;
-  onGenerateSuggestions?: (id: number) => void;
+  onGenerateSuggestions?: (id: number, account?: string) => void;
 }
 
 export const PostDrawer: React.FC<PostDrawerProps> = ({
@@ -93,6 +99,8 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   actor,
   teamMembers,
   accounts,
+  xAccounts,
+  onOwnChanged,
   adminSettings,
   draftText,
   selectedAccount,
@@ -117,6 +125,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   const [commentType, setCommentType] = useState<string>('insight');
   const [followupText, setFollowupText] = useState('');
   const [liveUrl, setLiveUrl] = useState('');
+  const [tab, setTab] = useState<'reply' | 'ours'>('reply');
+  const postId = post?.id;
+  const [people, setPeople] = useState<Persona[]>([]);
+  const [voice, setVoice] = useState('');
+  useEffect(() => { setTab('reply'); setVoice(''); }, [postId]);
+  const open = postId !== undefined;
+  // Without the list the AI still chooses the account itself.
+  useEffect(() => { if (open) personas.list().then((r) => setPeople(r.personas), () => undefined); }, [open]);
 
   useEffect(() => {
     if (!post) return;
@@ -143,6 +159,10 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
   const similarPost = findSimilarReply(post, currentText, allPosts);
   const hasUrl = containsUrl(currentText);
 
+  const writing = generatingSuggestions || post.aiStatus === 'working';
+  const suits = accounts.find((a) => a.name.toLowerCase() === post.aiAccount?.toLowerCase());
+  const reasons = (post.scoreReasons || []).filter((x) => x.impact > 0).map((x) => x.label);
+
   const handleSelectCommentType = (
     typeId: string,
     starter: string,
@@ -166,7 +186,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
       <div className="drawer-panel" role="dialog" aria-label="Post details and reply composer">
         <div className="drawer-head">
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-            <strong>Post #{post.id}</strong>
+            <strong>{onX ? 'Post on X' : `Post on ${site}`}</strong>
             <span className="status-pill pending">{post.status}</span>
           </div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
@@ -216,112 +236,68 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                   {post.handle} · {postedLabel(post) || post.timestampLabel} · {timeAgoLabel(post)}
                 </div>
               </div>
-              <div style={{ marginLeft: 'auto', textAlign: 'right' }}>
-                {(post.priority === 'High' || post.source === 'Watchlist') && (
-                  <span
-                    className="status-pill new"
-                    style={{ fontSize: 10, padding: '2px 7px', marginBottom: 3, display: 'inline-block' }}
-                  >
-                    HIGH PRIORITY
-                  </span>
-                )}
-                {onX && <div style={{ fontSize: 11, color: 'var(--coral)', fontWeight: 600 }}>
-                  ▲ {post.momentum}/min
-                </div>}
-              </div>
+              {(post.priority === 'High' || post.source === 'Watchlist') && <span className="fx-tag coral" style={{ marginLeft: 'auto' }}>High priority</span>}
             </div>
-            <p style={{ margin: '0 0 10px', fontSize: 13.5, lineHeight: 1.55, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
+            <p style={{ margin: '0 0 10px', fontSize: 15, lineHeight: 1.5, whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>
               {post.text}
             </p>
+            <PostMedia post={post} />
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               {formatCompactNumber(post.likes)} Likes ·{' '}
-              {onX ? `${formatCompactNumber(post.reposts)} Reposts · ${formatCompactNumber(post.views)} Views` : `${formatCompactNumber(post.replies)} Comments`}
+              {onX ? `${formatCompactNumber(post.reposts)} Reposts · ${formatCompactNumber(post.views)} Views${post.momentum > 1 ? ` · ${formatCompactNumber(post.momentum)} views a minute` : ''}` : `${formatCompactNumber(post.replies)} Comments`}
             </div>
-          </div>
-
-          {/* Why it's viral + AI Brand Voice Suggestions (X posts only) */}
-          {onX && <div
-            style={{
-              border: '1px solid #ffd5c8',
-              background: 'var(--coral-soft)',
-              borderRadius: 12,
-              padding: 12,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 4 }}>
-              <div style={{ fontSize: 12, fontWeight: 700, color: '#b9380f', flex: 1 }}>
-                <Sparkles size={13} style={{ verticalAlign: '-2px', marginRight: 5 }} />
-                Reply suggestions from Claude (brand voice)
-              </div>
-              {onGenerateSuggestions && ai && ai.configured && (
-                <button
-                  type="button"
-                  className="btn"
-                  style={{ padding: '3px 9px', fontSize: 11.5 }}
-                  onClick={() => onGenerateSuggestions(post.id)}
-                  disabled={generatingSuggestions || post.aiStatus === 'working'}
-                  title={`Write 3 new replies (${ai.usage.generations}/${ai.usage.limit} API calls used today; 2 per set)`}
-                >
-                  <RefreshCw size={11} className={generatingSuggestions || post.aiStatus === 'working' ? 'spin-icon' : ''} />
-                  {generatingSuggestions || post.aiStatus === 'working'
-                    ? 'Writing…'
-                    : post.aiSuggestions.length
-                      ? 'New suggestions'
-                      : 'Write suggestions'}
-                </button>
-              )}
-            </div>
-            <div style={{ fontSize: 12.5, color: 'var(--ink-secondary)', marginBottom: 8 }}>
-              {post.why}
-            </div>
-            {post.viralChance !== null && post.viralChance !== undefined && (
-              <div style={{ fontSize: 12, color: 'var(--ink-secondary)', marginBottom: 8 }}>
-                <strong>Viral chance {Math.round(post.viralChance * 100)}%:</strong>{' '}
-                {(post.scoreReasons || [])
-                  .filter((r) => r.impact > 0)
-                  .map((r) => r.label)
-                  .join(' · ') || 'no strong signals yet'}
-                {post.isViral !== null && post.isViral !== undefined && (
-                  <> · <strong>{post.isViral ? 'Went viral' : 'Did not go viral'}</strong></>
-                )}
+            {onX && (post.viralChance != null || post.why) && (
+              <div className="pd-chance">
+                {post.isViral != null ? <b>{post.isViral ? 'Went viral' : 'Did not go viral'}</b> : post.viralChance != null && <b>{pct(post.viralChance)} chance to go viral</b>}
+                <span>{reasons.length ? reasons.join(', ') : post.why}</span>
               </div>
             )}
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-              {(post.aiSuggestions.length === 0 || (ai && !ai.configured)) && (
-                <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-                  {!ai
-                    ? 'Connecting to the engine…'
-                    : !ai.configured
-                      ? "Add ANTHROPIC_API_KEY to the server's environment"
-                      : generatingSuggestions || post.aiStatus === 'working'
-                        ? 'Claude is drafting five replies and choosing the best three…'
-                        : post.aiStatus === 'error'
-                          ? `Could not write suggestions: ${post.aiError || 'unknown error'}`
-                          : 'No suggestions yet.'}
-                </div>
-              )}
-              {post.aiSuggestions.map((s, idx) => (
-                <button
-                  key={`${post.aiGeneratedAt || ''}-${idx}`}
-                  type="button"
-                  className="ai-chip"
-                  onClick={() =>
-                    post.status === 'Replied'
-                      ? setFollowupText(s)
-                      : onChangeDraftText(s)
-                  }
-                >
-                  + Use {post.aiStyles?.[idx] ? post.aiStyles[idx].toLowerCase() : `suggestion ${idx + 1}`}: &ldquo;{s}&rdquo;
-                  <span style={{ marginLeft: 6, fontSize: 11, color: 'var(--muted)' }}>{s.length}/280</span>
+          </div>
+
+          {post.text.trim() && <Tabs label="What to do with this post" value={tab} onChange={setTab} tabs={[{ id: 'reply', name: 'Reply' }, { id: 'ours', name: 'Make our version' }]} />}
+
+          {/* Stays mounted, so written versions are still there after a look at the reply. */}
+          {post.text.trim() && <div hidden={tab !== 'ours'}><RecreatePanel key={`recreate-${post.id}`} post={post} accounts={xAccounts} paused={adminSettings.pauseAllPosting} onNotify={onNotify} onSaved={onOwnChanged} /></div>}
+
+          <div className="pd-reply" hidden={tab !== 'reply'}>
+          {onX && post.status !== 'Pending approval' && <section className="pd-block" aria-label="Suggested replies">
+            <header>
+              <h3>Suggested replies</h3>
+              {onGenerateSuggestions && ai && ai.configured && (<div>
+                {people.length > 0 && <select aria-label="Account to write as" value={voice} disabled={writing} onChange={(e) => setVoice(e.target.value)}>
+                  <option value="">Best account</option>
+                  {people.map((p) => <option key={p.handle} value={p.handle}>As {p.name}</option>)}
+                </select>}
+                <button type="button" className="fx-pill ghost" onClick={() => onGenerateSuggestions(post.id, voice)} disabled={writing}
+                  title={`${ai.usage.generations} of ${ai.usage.limit} AI calls used today. One set uses 2.`}>
+                  <RefreshCw size={13} className={writing ? 'spin-icon' : ''} /> {writing ? 'Writing…' : post.aiSuggestions.length ? 'Write new ones' : 'Write replies'}
                 </button>
-              ))}
-              {post.aiGeneratedAt && (
-                <span style={{ fontSize: 11, color: 'var(--muted)' }}>
-                  Written by {post.aiModel || 'Claude'} · {new Date(post.aiGeneratedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })} · always read before posting
-                </span>
-              )}
-            </div>
-          </div>}
+              </div>)}
+            </header>
+            {(post.aiSuggestions.length === 0 || (ai && !ai.configured)) && (
+              <p className="en-sub">
+                {!ai ? 'Connecting to the engine…'
+                  : !ai.configured ? 'Suggestions need an AI key on the server.'
+                  : writing ? 'Writing five replies and picking the best three…'
+                  : post.aiStatus === 'error' ? `Could not write replies: ${post.aiError || 'unknown error'}`
+                  : 'No suggestions yet.'}
+              </p>
+            )}
+            {post.aiSuggestions.length > 0 && post.aiAccount && <p className="pd-as">
+              Written for <b>{post.aiAccount}</b>. {post.aiAccountWhy}
+              {!suits && <em> This account is not connected, so pick another one below or connect it under Accounts &amp; Team.</em>}
+            </p>}
+            {post.aiSuggestions.map((s, idx) => (
+              <button key={`${post.aiGeneratedAt || ''}-${idx}`} type="button" className="pd-suggestion" disabled={lockedByOther}
+                onClick={() => (post.status === 'Replied' ? setFollowupText(s) : onChangeDraftText(s, suits?.name))}>
+                <small>{post.aiStyles?.[idx] || `Reply ${idx + 1}`}<b>Use</b></small>
+                {s}
+              </button>
+            ))}
+            {post.aiGeneratedAt && post.aiSuggestions.length > 0 && (
+              <p className="en-sub">Written by AI at {new Date(post.aiGeneratedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Always read before posting.</p>
+            )}
+          </section>}
 
           {/* Status-based Action Area */}
           {!onX && post.status === 'Claimed' && post.handoffAt ? (
@@ -343,7 +319,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
             <>
               <div
                 style={{
-                  border: '1px solid #bbf7d0',
+                  border: '1px solid var(--line)',
                   background: 'var(--green-soft)',
                   borderRadius: 12,
                   padding: 14,
@@ -378,7 +354,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 }}
               >
                 <strong style={{ fontSize: 13, display: 'block', marginBottom: 8 }}>
-                  Comment Type Options (Follow-up)
+                  Write a follow-up
                 </strong>
                 <div className="comment-type-bar" role="group" aria-label="Comment type options">
                   {COMMENT_TYPES.map((t) => (
@@ -395,7 +371,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 <textarea
                   className="reply-textarea"
                   maxLength={280}
-                  placeholder="Write a follow-up comment in this style..."
+                  placeholder="Write a follow-up"
                   value={followupText}
                   onChange={(e) => setFollowupText(e.target.value)}
                 />
@@ -412,7 +388,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                       setFollowupText('');
                     }}
                   >
-                    <Send size={13} /> Queue Follow-up
+                    <Send size={13} /> Send for approval
                   </button>
                 </div>
               </div>}
@@ -426,7 +402,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               }}
             >
               <div style={{ fontWeight: 700, marginBottom: 6 }}>
-                Pending Admin Review (Drafted by {owner?.name || post.ownerName}{selectedAccount && ` · From: ${selectedAccount}`})
+                Waiting for approval<small className="en-sub" style={{ display: 'block', fontWeight: 400 }}>Written by {owner?.name || post.ownerName}{selectedAccount && `, to go out as ${selectedAccount}`}</small>
               </div>
               <p
                 style={{
@@ -461,14 +437,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                       disabled={adminSettings.pauseAllPosting}
                       onClick={() => onApproveAndPost(post.id, post.draftText || '', selectedAccount)}
                     >
-                      <Send size={13} /> {onX ? `Approve & Post as ${selectedAccount}` : `Approve, copy and open ${site}${selectedAccount ? ` as ${selectedAccount}` : ''}`}
+                      <Send size={13} /> {onX ? `Approve and post as ${selectedAccount}` : `Approve, copy and open ${site}${selectedAccount ? ` as ${selectedAccount}` : ''}`}
                     </button>
                     <button
                       type="button"
                       className="btn"
                       onClick={() => setShowRejectBox((v) => !v)}
                     >
-                      Reject with reason
+                      Send back
                     </button>
                   </div>
                   {showRejectBox && (
@@ -476,7 +452,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                       <input
                         className="reply-textarea"
                         style={{ minHeight: 40 }}
-                        placeholder="Reason for rejection..."
+                        placeholder="What should change?"
                         value={rejectReason}
                         onChange={(e) => setRejectReason(e.target.value)}
                       />
@@ -490,16 +466,14 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                           setShowRejectBox(false);
                         }}
                       >
-                        Confirm Rejection
+                        Send back
                       </button>
                     </div>
                   )}
                 </>
               ) : (
                 <div style={{ fontSize: 12, color: 'var(--muted)' }}>
-                  {post.ownerId === actor.id
-                    ? 'Security rule: You cannot approve your own draft. Switch to CTO / Approver to review.'
-                    : 'Waiting for an Approver (CTO / Founder) to review and publish.'}
+                  An Admin has to approve it before it goes out.
                 </div>
               )}
             </div>
@@ -512,30 +486,16 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               }}
             >
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-                <strong style={{ fontSize: 13 }}>Reply Composer &amp; Comment Type</strong>
+                <h3>Your reply</h3>
                 {post.status === 'New' ? (
                   <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => onClaim(post.id)}>
-                    Claim (15m lock)
+                    Claim for 15 minutes
                   </button>
                 ) : mine || canApprove ? (
                   <button type="button" className="btn" style={{ padding: '4px 10px', fontSize: 11.5 }} onClick={() => onRelease(post.id)}>
-                    {mine ? 'Release lock' : `Release ${owner?.name || post.ownerName || 'this'}'s lock`}
+                    {mine ? 'Release' : `Release from ${owner?.name || post.ownerName || 'teammate'}`}
                   </button>
                 ) : null}
-              </div>
-
-              <div className="comment-type-bar" role="group" aria-label="Comment type options">
-                {COMMENT_TYPES.map((t) => (
-                  <button
-                    key={t.id}
-                    type="button"
-                    className={`comment-type-pill ${commentType === t.id ? 'active' : ''}`}
-                    disabled={lockedByOther}
-                    onClick={() => handleSelectCommentType(t.id, t.starter, false)}
-                  >
-                    {t.label}
-                  </button>
-                ))}
               </div>
 
               {post.rejectionReason && (
@@ -563,7 +523,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                 className="reply-textarea"
                 maxLength={maxLength}
                 disabled={lockedByOther}
-                placeholder="Write a helpful reply in our brand voice..."
+                placeholder="Write your reply, or pick a suggestion"
                 value={draftText}
                 onChange={(e) => onChangeDraftText(e.target.value)}
               />
@@ -575,26 +535,40 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                   ) : post.status === 'Claimed' ? (
                     <><Clock size={11} style={{ verticalAlign: '-1px' }} /> {post.lockUntil > 0 ? `Your lock expires in ${formatCountdown(post.lockUntil - nowMs)}` : 'Opened in X. This updates once the reply is live.'}</>
                   ) : (
-                    'Mandatory approval required before posting'
+                    'An Admin approves it before it goes out'
                   )}
                 </span>
                 <span>{draftText.length}/{maxLength}</span>
               </div>
 
+              {(!draftText.trim() || COMMENT_TYPES.some((t) => draftText === t.starter)) && !lockedByOther && <div className="comment-type-bar" style={{ margin: '10px 0 0' }} role="group" aria-label="Ways to start">
+                {COMMENT_TYPES.map((t) => (
+                  <button
+                    key={t.id}
+                    type="button"
+                    className={`comment-type-pill ${draftText === t.starter ? 'active' : ''}`}
+                    disabled={lockedByOther}
+                    onClick={() => handleSelectCommentType(t.id, t.starter, false)}
+                  >
+                    {t.label}
+                  </button>
+                ))}
+              </div>}
+
               {draftText.trim() && (
                 <div style={{ marginTop: 8, fontSize: 12 }}>
                   {similarPost ? (
                     <div style={{ color: 'var(--red)', display: 'flex', gap: 5, alignItems: 'center' }}>
-                      <AlertTriangle size={13} /> Too similar to published reply on #{similarPost.id}.
+                      <AlertTriangle size={13} /> Too similar to our reply to {similarPost.handle || similarPost.authorName}.
                     </div>
                   ) : (
                     <div style={{ color: 'var(--green)', display: 'flex', gap: 5, alignItems: 'center' }}>
-                      <CheckCircle2 size={13} /> Original phrasing verified
+                      <CheckCircle2 size={13} /> Not a repeat of an earlier reply
                     </div>
                   )}
                   {onX && hasUrl && (
                     <div style={{ color: 'var(--amber)', display: 'flex', gap: 5, alignItems: 'center', marginTop: 4 }}>
-                      <AlertTriangle size={13} /> Link warning: API replies with URLs cost $0.20 instead of $0.015.
+                      <AlertTriangle size={13} /> A reply with a link costs $0.20 to post instead of $0.015.
                     </div>
                   )}
                 </div>
@@ -607,7 +581,7 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
                   disabled={lockedByOther || !draftText.trim() || !!similarPost || adminSettings.pauseAllPosting}
                   onClick={() => onSubmitForApproval(post.id)}
                 >
-                  <Send size={13} /> Submit for Approval
+                  <Send size={13} /> Send for approval
                 </button>
               </div>
             </div>
@@ -630,6 +604,8 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               void teamFeed.use(note.id).catch(() => {});
             } : undefined}
           />
+
+          </div>
 
           {canApprove && <ActivityList key={workKey(post)} title="Who did what on this post" post={workKey(post)} refreshKey={post.workRev} />}
         </div>

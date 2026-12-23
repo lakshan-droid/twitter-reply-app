@@ -3,7 +3,7 @@
 // The app keeps its own posts and workflow; it calls GET /api/engine/sync every
 // few seconds for the engine overlay (viral chance, reasons, Claude suggestions,
 // stars, fresh numbers) and for new posts the engine found. None of these routes
-// read from X except "search X for a story" and "read sources now".
+// read from X except "search X for a story", "read sources now" and "check our results now".
 import { activitySummary, listActivity, postedHistory, touchPresence } from './activity.mjs';
 import { listAudit, writeAudit } from './audit.mjs';
 import { getBudgetHistory, getBudgetStatus } from './budget.mjs';
@@ -18,6 +18,9 @@ import { runNewsCycle } from './news/cycle.mjs';
 import { aiProviderInfo, aiUsageToday, requestSuggestions } from './ai/replies.mjs';
 import { listWork, removedIds, workAction } from './work.mjs';
 import { refreshWorldFromApp, worldFeed } from './world.mjs';
+import { recreatePost } from './ai/recreate.mjs';
+import { listPersonas, savePersona } from './personas.mjs';
+import { checkResults, resultsSummary } from './results.mjs';
 import { checkSending, listOwn, ownAction, sendOwnPost } from './own.mjs';
 import { connectSite, finishUpload, removeSite, siteAccounts, startUpload, uploadSmall, zernioKey } from './zernio.mjs';
 import { enforceReplyPolicy } from '../xApi.mjs';
@@ -130,6 +133,15 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       await enforceReplyPolicy({ text: body.text, approverUser: user, pauseOnly: true, rootDir });
       return sendJson(res, 200, { post: await sendOwnPost(user, body, { ip, rootDir }) });
     }
+    if (p === '/api/engine/recreate' && m === 'POST') return sendJson(res, 200, await recreatePost(user, (await readJsonBody(req)) || {}, { rootDir }));
+    if (p === '/api/engine/personas' && m === 'GET') return sendJson(res, 200, { personas: await listPersonas(rootDir) });
+    if (p === '/api/engine/personas' && m === 'PUT') return sendJson(res, 200, { persona: await savePersona(user, (await readJsonBody(req)) || {}, { ip, rootDir }) });
+    if (p === '/api/engine/results' && m === 'GET') return sendJson(res, 200, await resultsSummary(rootDir));
+    if (p === '/api/engine/results/check' && m === 'POST') {
+      adminOnly(user);
+      const check = await checkResults(rootDir, { userId: user.id });
+      return sendJson(res, 200, { check, results: await resultsSummary(rootDir) });
+    }
     if (p === '/api/engine/own/check' && m === 'POST') return sendJson(res, 200, await checkSending(rootDir));
 
     // ---- accounts on LinkedIn, Instagram and other sites ----
@@ -199,7 +211,7 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       // Any team member can ask; the daily cap applies. The app sends the post it has.
       const body = await readJsonBody(req);
       const row = await ensurePostFromApp(body.post || {}, rootDir);
-      await requestSuggestions(row.id, { brandVoice: body.brandVoice, rootDir });
+      await requestSuggestions(row.id, { brandVoice: body.brandVoice, account: body.account, rootDir });
       const fresh = await getPostRowByX(row.x_post_id, rootDir);
       return sendJson(res, 200, { xPostId: row.x_post_id, overlay: overlayFields(fresh), ai: { usage: await aiUsageToday(rootDir) } });
     }

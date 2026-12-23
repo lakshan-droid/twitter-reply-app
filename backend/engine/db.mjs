@@ -567,6 +567,35 @@ function schema(d) {
         `ALTER TABLE engine_own_posts ADD COLUMN sending_ms ${INT} NOT NULL DEFAULT 0`,
       ],
     },
+    {
+      version: 13,
+      name: 'how our own posts did, which account a reply suits, and pictures in posts',
+      statements: [
+        // checks: JSON, the numbers at '1h', '24h' and '3d'. dropped: 'gone' (deleted) or 'not ours' (wrong link).
+        `CREATE TABLE IF NOT EXISTS engine_results (
+          x_post_id TEXT PRIMARY KEY,
+          kind TEXT NOT NULL,
+          account TEXT,
+          body TEXT NOT NULL,
+          url TEXT NOT NULL,
+          parent_x_id TEXT,
+          posted_ms ${INT} NOT NULL,
+          views ${INT} NOT NULL DEFAULT 0,
+          likes ${INT} NOT NULL DEFAULT 0,
+          replies ${INT} NOT NULL DEFAULT 0,
+          reposts ${INT} NOT NULL DEFAULT 0,
+          checks TEXT NOT NULL DEFAULT '{}',
+          checked_ms ${INT},
+          next_check_ms ${INT},
+          dropped TEXT
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_engine_results_due ON engine_results(next_check_ms)',
+        'ALTER TABLE engine_posts ADD COLUMN ai_account TEXT',
+        'ALTER TABLE engine_posts ADD COLUMN ai_account_why TEXT',
+        // JSON: the post's pictures and videos (backend/media.mjs).
+        'ALTER TABLE engine_posts ADD COLUMN media TEXT',
+      ],
+    },
   ];
 }
 

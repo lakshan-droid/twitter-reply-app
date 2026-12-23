@@ -5,6 +5,7 @@
 // from it. The team workflow (claims, drafts, approvals) stays in the app; the
 // engine adds an *overlay* to each post: viral chance and reasons, the real outcome,
 // Claude's reply suggestions, starred/watchlist info and fresh numbers.
+import { cleanMedia } from '../media.mjs';
 import { getDb, inList, nowIso, parseJson } from './db.mjs';
 import { formatTimeAgo, formatTimestampLabel, classifyCategories } from '../xApi.mjs';
 import { contentFeatures } from './learning/features.mjs';
@@ -49,10 +50,14 @@ function overlayFields(r) {
     format: r.format || null,
     starred: Boolean(Number(r.account_starred || 0)),
     watchlistName: r.watchlist_name || null,
+    // Left out when unknown, so it never hides pictures the app already has.
+    ...(r.media ? { media: parseJson(r.media, []) } : {}),
     aiSuggestions: parseJson(r.ai_suggestions, []),
     aiStyles: parseJson(r.ai_styles, []),
     aiGeneratedAt: r.ai_generated_at || null,
     aiModel: r.ai_model || null,
+    aiAccount: r.ai_account || null,
+    aiAccountWhy: r.ai_account_why || null,
     aiStatus: r.ai_requested_at && !r.ai_generated_at && r.ai_status !== 'error' ? 'working' : r.ai_status || null,
     aiError: r.ai_error || null,
     likes: Number(r.likes),
@@ -163,11 +168,12 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
       const postedAt = m.postedAt || now;
       const ageMin = Math.max(0, (Date.now() - new Date(postedAt).getTime()) / 60000);
       let postId = known.get(String(m.xPostId));
+      const pictures = cleanMedia(m.media);
 
       if (postId) {
         await t.run(
           `UPDATE engine_posts SET likes = ?, reposts = ?, replies = ?, views = ?, quotes = ?, bookmarks = ?, metrics_at = ?,
-             account_id = COALESCE(account_id, ?), author_followers = COALESCE(?, author_followers), updated_at = ?
+             account_id = COALESCE(account_id, ?), author_followers = COALESCE(?, author_followers), media = COALESCE(?, media), updated_at = ?
            WHERE id = ?`,
           m.likes || 0,
           m.reposts || 0,
@@ -178,6 +184,7 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
           now,
           account?.id ?? null,
           m.authorFollowers ?? null,
+          pictures.length ? JSON.stringify(pictures) : null,
           now,
           postId
         );
@@ -189,8 +196,8 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
         const row = await t.get(
           `INSERT INTO engine_posts (x_post_id, account_id, author_handle, author_name, author_followers, text, tweet_url, source,
              priority, categories, posted_at, likes, reposts, replies, views, quotes, bookmarks, metrics_at, why,
-             format, hook, text_len, has_link, hashtags, cashtags)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             format, hook, text_len, has_link, hashtags, cashtags, media)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (x_post_id) DO UPDATE SET metrics_at = excluded.metrics_at
            RETURNING id`,
           String(m.xPostId),
@@ -217,7 +224,8 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
           cf.textLen,
           cf.hasLink,
           cf.hashtags,
-          cf.cashtags
+          cf.cashtags,
+          pictures.length ? JSON.stringify(pictures) : null
         );
         postId = Number(row.id);
         known.set(String(m.xPostId), postId);
@@ -292,6 +300,7 @@ export async function ensurePostFromApp(p, rootDir = process.cwd()) {
         categories: Array.isArray(p.categories) ? p.categories : [],
         source: p.source === 'Watchlist' ? 'Watchlist' : 'Keyword Search',
         why: p.why || '',
+        media: p.media,
       },
     ],
     rootDir
