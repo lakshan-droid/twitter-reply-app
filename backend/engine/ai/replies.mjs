@@ -11,6 +11,9 @@ import { notesPrompt } from '../brain/notes.mjs';
 import { keywordHits } from '../news/text.mjs';
 import { cleanHandle, listPersonas, personaPrompt } from '../personas.mjs';
 import { resultsFor } from '../results.mjs';
+import { lessonsPrompt } from '../learning/edits.mjs';
+import { trendFor } from '../trends.mjs';
+import { describePictures } from './pictures.mjs';
 import { applyReplyGuards, BRAND_HANDLE, heyOpenThemesFor, HEYOPEN_REPLY_RULES } from '../../heyopen.mjs';
 
 export const REPLY_MODEL = 'claude-opus-5-5';
@@ -244,7 +247,7 @@ function toCompatModel(model, provider) {
 }
 
 /** One chat completion through an OpenAI-compatible gateway (OpenLedger or OpenRouter). */
-async function viaCompat({ model, rules, voice, user, schema, db, provider, scope = 'ai' }) {
+async function viaCompat({ model, rules, voice, user, images = [], schema, db, provider, scope = 'ai', maxTokens = 4000 }) {
   const orModel = toCompatModel(model, provider);
   const name = provider.label;
   let usageForLog = null;
@@ -258,14 +261,14 @@ async function viaCompat({ model, rules, voice, user, schema, db, provider, scop
       },
       body: JSON.stringify({
         model: orModel,
-        max_tokens: 4000,
+        max_tokens: maxTokens,
         response_format: {
           type: 'json_schema',
           json_schema: { name: 'echo_output', strict: true, schema },
         },
         messages: [
           { role: 'system', content: `${rules}\n\nBrand voice:\n${voice}` },
-          { role: 'user', content: user },
+          { role: 'user', content: images.length ? [{ type: 'text', text: user }, ...images.map((url) => ({ type: 'image_url', image_url: { url } }))] : user },
         ],
       }),
     });
@@ -301,17 +304,18 @@ async function viaCompat({ model, rules, voice, user, schema, db, provider, scop
 /**
  * One structured (JSON-schema) call through the configured provider: OpenLedger, OpenRouter or the Anthropic API.
  * Returns { parsed, model, usage }. scope: whose daily usage it counts toward,
- * 'ai' (reply suggestions), 'agent', 'brain' (chat) or 'types' (post labels).
+ * 'ai' (reply suggestions), 'agent', 'brain' (chat), 'types' (post labels), 'pictures', 'trends', 'edits', 'review' (the check of drafts) or 'fit' (how a post relates to us).
+ * images: addresses of pictures to look at.
  */
-export async function viaApi({ model, rules, voice, user, schema, db, rootDir, scope = 'ai' }) {
+export async function viaApi({ model, rules, voice, user, images = [], schema, db, rootDir, scope = 'ai', maxTokens = 4000 }) {
   const env = loadEnvFile(rootDir);
   const provider = compatProvider(env);
-  if (provider) return viaCompat({ model, rules, voice, user, schema, db, provider, scope });
+  if (provider) return viaCompat({ model, rules, voice, user, images, schema, db, provider, scope, maxTokens });
   let response;
   try {
     response = await getClient(rootDir).beta.messages.create({
       model,
-      max_tokens: 4000,
+      max_tokens: maxTokens,
       betas: ['server-side-fallback-2026-07-01'],
       ...(model === REPLY_MODEL ? { fallbacks: 'default' } : {}),
       output_config: { effort: 'low', format: { type: 'json_schema', schema } },
@@ -319,7 +323,7 @@ export async function viaApi({ model, rules, voice, user, schema, db, rootDir, s
         { type: 'text', text: rules },
         { type: 'text', text: `Brand voice:\n${voice}`, cache_control: { type: 'ephemeral' } },
       ],
-      messages: [{ role: 'user', content: user }],
+      messages: [{ role: 'user', content: images.length ? [...images.map((url) => ({ type: 'image', source: { type: 'url', url } })), { type: 'text', text: user }] : user }],
     });
   } catch (err) {
     if (err instanceof Anthropic.AuthenticationError) throw httpError(400, 'The Anthropic credentials were rejected. Check ANTHROPIC_API_KEY or ANTHROPIC_AUTH_TOKEN.');
@@ -411,7 +415,7 @@ export async function brandVoiceFor(db, settings) {
 }
 
 /** What Claude is told about one post. */
-async function postBrief(db, post) {
+async function postBrief(db, post, rootDir) {
   const lines = [
     `Author: ${post.author_name} (${post.author_handle})${post.author_followers ? `, ${Number(post.author_followers).toLocaleString()} followers` : ''}`,
     `Posted: ${post.posted_at}`,
@@ -420,7 +424,9 @@ async function postBrief(db, post) {
   ];
   if (post.post_type) lines.push(`Post type: ${post.post_type}${post.post_about ? ` (${post.post_about})` : ''}`);
   const media = parseJson(post.media, []);
-  if (media.length) lines.push(`Attached: ${media.map((m) => `${m.type === 'photo' ? 'a picture' : 'a video'}${m.alt ? ` described as "${m.alt.slice(0, 200)}"` : ''}`).join(', ')}. You cannot see it, so do not claim to know what it shows beyond this.`);
+  if (media.length) lines.push(`Attached: ${media.map((m) => `${m.type === 'photo' ? 'a picture' : 'a video'}${m.alt ? ` described as "${m.alt.slice(0, 200)}"` : ''}`).join(', ')}. ${post.media_about ? `What it shows: ${post.media_about} Do not claim more than this.` : 'You cannot see it, so do not claim to know what it shows beyond this.'}`);
+  const trend = await trendFor(post.id, rootDir);
+  if (trend) lines.push(`Part of a live trend: ${trend.name}${trend.why ? ` (${trend.why})` : ''}`);
   const themes = heyOpenThemesFor(post.text, post.author_handle).map((t) => t.replace(/^Hey Open: /, ''));
   if (themes.length) lines.push(`Hey Open themes in this post: ${themes.join(', ')}`);
   // Outside news this post is about, if any (helps the replies be specific and timely).
@@ -460,13 +466,14 @@ export async function generateSuggestions(postId, { reason = 'manual', account =
 
   await db.run(`UPDATE engine_posts SET ai_status = 'working', ai_error = NULL WHERE id = ?`, post.id);
   try {
-    const user = await postBrief(db, post);
+    post.media_about = await describePictures(post, rootDir);
+    const user = await postBrief(db, post, rootDir);
     const voice = await brandVoiceFor(db, settings);
     const notes = await notesPrompt(rootDir);
     const choices = one ? [one] : personas;
     const learned = await resultsFor(rootDir, choices.map((p) => p.handle));
     const result = await viaApi({
-      model: REPLY_MODEL, rules: `${SYSTEM_RULES}\n\n${PERSONA_RULES}${notes}`, schema: PERSONA_SCHEMA, db, rootDir,
+      model: REPLY_MODEL, rules: `${SYSTEM_RULES}\n\n${PERSONA_RULES}${notes}${await lessonsPrompt(rootDir, choices.map((p) => p.handle))}`, schema: PERSONA_SCHEMA, db, rootDir,
       voice: `${voice}\n\n${one ? 'Answer from this account:' : 'Our accounts. Choose one:'}\n\n${choices.map(personaPrompt).join('\n\n---\n\n')}`,
       user: learned ? `${user}\n\n<our_results>\n${learned}\n</our_results>` : user,
     });

@@ -19,19 +19,19 @@ const DRAFTS = [
   },
   {
     handle: 'ElangovanKamesh', name: 'Kamesh', role: 'COO of OpenLedger and HeyOpen, and an early-stage angel investor. The curious operator who starts discussions.',
-    voice: 'Curious and open. Lists, comparisons and honest questions, with line breaks. Often ends by asking what others think. An emoji now and then.',
+    voice: 'Curious, playful and not afraid of a strong opinion. Says first which side they are on, then asks who disagrees. Notices small funny things about how people use AI. Lists and comparisons with line breaks. An emoji now and then.',
     topics: 'New AI models and benchmarks, AI and careers, open source, decentralised AI and science, startups, hiring and community',
-    avoid: 'Sounding like an advert. Claiming certainty where there is a real question.',
+    avoid: 'Sounding like an advert. Open questions without an opinion of their own. Polls and neat lists of options.',
     facts: 'In his 30s and building an AI company.\nInvests in early-stage startups.',
     examples: 'If multimodal AI can do all this, what should a 20-year-old actually learn today? I genuinely don\'t have the answer.\n\nStrange to see how almost every AI app is starting to use the same 4-point sparkle as its identity. Name one that doesn\'t.\n\nI stopped trying to pick one favorite.',
   },
   {
-    handle: 'HeyOpenAI', name: 'HeyOpen', role: 'The company account of HeyOpen. Shows what the product can do and has fun with it.',
-    voice: 'Playful and witty, often lowercase. Short lines, dares and jokes. Talks as "we", never as one person.',
-    topics: 'Product demos, AI video and images, memes, AI privacy, seasonal moments, using 100+ models in one place',
-    avoid: 'Personal stories and "I". Long explanations. Taking sides in politics.',
+    handle: 'HeyOpenAI', name: 'HeyOpen', role: 'The company account of HeyOpen, run like the funniest person on the timeline and not like a brand.',
+    voice: 'Lowercase, short and dry. Brutally self-aware, chronically online, now and then unhinged. Roasts itself first. Starts harmless arguments. Stops at the punchline. Talks as "we" or as the intern who runs the account.',
+    topics: 'Memes and whatever the internet is laughing about, films, games, sport, holidays, relationships and office life, how people really use AI, AI fans and their habits, using many AI models, now and then the product',
+    avoid: 'Slogans, selling words and explaining the joke. Sounding like a brand that tries to be funny. Politics and religion.',
     facts: '100+ AI models in one place.\nFree AI tools on heyopen.ai.',
-    examples: 'drop a photo. get a christmas card. for free.\n\nUnnecessary? Absolutely.\nEntertaining? No second thought\n\nThe spice must flow. The Octo must cook.',
+    examples: 'our marketing budget is currently logged into this account.\n\npeople who say please to chatgpt are preparing for something.\n\nimagine being financially committed to one language model.\n\nanother day. another model that apparently changes everything.\n\nwhich ai has the most unemployed fanbase?\n\ndrop a photo. get a christmas card. for free.',
   },
 ];
 

@@ -19,8 +19,15 @@ import { aiProviderInfo, aiUsageToday, requestSuggestions } from './ai/replies.m
 import { listWork, removedIds, workAction } from './work.mjs';
 import { refreshWorldFromApp, worldFeed } from './world.mjs';
 import { recreatePost } from './ai/recreate.mjs';
+import { reviseSuggestion } from './ai/revise.mjs';
+import { referenceFor } from './reference.mjs';
+import { judgeAll, listFinds, rejectSource } from './finds.mjs';
 import { listPersonas, savePersona } from './personas.mjs';
 import { checkResults, resultsSummary } from './results.mjs';
+import { learnReplyEffects } from './opportunity.mjs';
+import { listTrends, refreshTrendsNow } from './trends.mjs';
+import { todaysPlan, writePlan, replaceIdea } from './plan.mjs';
+import { removeLesson } from './learning/edits.mjs';
 import { checkSending, listOwn, ownAction, sendOwnPost } from './own.mjs';
 import { connectSite, finishUpload, removeSite, siteAccounts, startUpload, uploadSmall, zernioKey } from './zernio.mjs';
 import { enforceReplyPolicy } from '../xApi.mjs';
@@ -69,7 +76,7 @@ function adminOnly(user) {
 export async function workerStatus(rootDir = process.cwd()) {
   const hb = await getState(await getDb(rootDir), 'worker:heartbeat', null);
   const alive = Boolean(hb?.at && Date.now() - new Date(hb.at).getTime() < 90_000);
-  return { alive, lastHeartbeat: hb?.at || null, pid: hb?.pid || null, host: hb?.host || null, jobs: hb?.jobs || [] };
+  return { alive, lastHeartbeat: hb?.at || null, pid: hb?.pid || null, host: hb?.host || null, fullSchedule: Boolean(hb?.fullSchedule), jobs: hb?.jobs || [] };
 }
 
 async function syncPayload(rootDir, { user, since }) {
@@ -79,9 +86,10 @@ async function syncPayload(rootDir, { user, since }) {
   const work = await listWork(since, rootDir);
   const removed = await removedIds(rootDir);
   const settings = await getSettings(rootDir);
-  const { overlay, newPosts } = await listOverlay({ hours: 48, threshold: Math.min(0.3, settings.viralThreshold) }, rootDir);
+  const { overlay, newPosts, replyChances } = await listOverlay({ hours: 48, threshold: Math.min(0.3, settings.viralThreshold) }, rootDir);
   return {
     overlay,
+    replyChances,
     newPosts: newPosts.filter((p) => !removed.has(String(p.xPostId))),
     work,
     own: await listOwn(user, rootDir),
@@ -134,12 +142,38 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       return sendJson(res, 200, { post: await sendOwnPost(user, body, { ip, rootDir }) });
     }
     if (p === '/api/engine/recreate' && m === 'POST') return sendJson(res, 200, await recreatePost(user, (await readJsonBody(req)) || {}, { rootDir }));
+    // One suggestion: change it, write a new one, or reject it. And the proof behind any suggestion.
+    if (p === '/api/engine/revise' && m === 'POST') return sendJson(res, 200, await reviseSuggestion(user, (await readJsonBody(req)) || {}, { rootDir }));
+    if (p === '/api/engine/reference' && m === 'GET') return sendJson(res, 200, { reference: await referenceFor(url.searchParams.get('url'), rootDir) });
+    if (p === '/api/engine/finds' && m === 'GET') return sendJson(res, 200, await listFinds({}, rootDir));
+    if (p === '/api/engine/finds/reject' && m === 'POST') {
+      await rejectSource(user, (await readJsonBody(req)) || {}, rootDir);
+      return sendJson(res, 200, await listFinds({}, rootDir));
+    }
+    if (p === '/api/engine/finds/fit' && m === 'POST') {
+      await judgeAll(rootDir);
+      return sendJson(res, 200, await listFinds({}, rootDir));
+    }
+    // ---- live trends and daily recommendations ----
+    if (p === '/api/engine/trends' && m === 'GET') return sendJson(res, 200, await listTrends({}, rootDir));
+    if (p === '/api/engine/trends/refresh' && m === 'POST') {
+      await refreshTrendsNow(rootDir);
+      await judgeAll(rootDir);
+      return sendJson(res, 200, await listTrends({}, rootDir));
+    }
+    if (p === '/api/engine/plan' && m === 'GET') return sendJson(res, 200, await todaysPlan(rootDir));
+    if (p === '/api/engine/plan' && m === 'POST') {
+      await writePlan({ user }, rootDir);
+      return sendJson(res, 200, await todaysPlan(rootDir));
+    }
+    if (p === '/api/engine/plan/reject' && m === 'POST') return sendJson(res, 200, await replaceIdea(user, (await readJsonBody(req)) || {}, rootDir));
     if (p === '/api/engine/personas' && m === 'GET') return sendJson(res, 200, { personas: await listPersonas(rootDir) });
     if (p === '/api/engine/personas' && m === 'PUT') return sendJson(res, 200, { persona: await savePersona(user, (await readJsonBody(req)) || {}, { ip, rootDir }) });
     if (p === '/api/engine/results' && m === 'GET') return sendJson(res, 200, await resultsSummary(rootDir));
     if (p === '/api/engine/results/check' && m === 'POST') {
       adminOnly(user);
       const check = await checkResults(rootDir, { userId: user.id });
+      if (check.checked) await learnReplyEffects(rootDir);
       return sendJson(res, 200, { check, results: await resultsSummary(rootDir) });
     }
     if (p === '/api/engine/own/check' && m === 'POST') return sendJson(res, 200, await checkSending(rootDir));
@@ -204,6 +238,14 @@ export async function handleEngineRequest(req, res, { user, url, readJsonBody, s
       adminOnly(user);
       const result = await runDailyLearning({ force: true, actor: user }, rootDir);
       return sendJson(res, 200, { summary: result.summary, insights: await getInsights(rootDir) });
+    }
+
+    if (p === '/api/engine/learning/lessons/remove' && m === 'POST') {
+      adminOnly(user);
+      const { rule } = (await readJsonBody(req)) || {};
+      const edits = await removeLesson(rule, rootDir);
+      await writeAudit({ actor: user, action: 'Removed a lesson from edits', target: String(rule).slice(0, 240), ip }, rootDir);
+      return sendJson(res, 200, { edits });
     }
 
     // ---- Claude reply suggestions ----

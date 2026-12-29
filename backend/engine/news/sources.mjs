@@ -35,6 +35,11 @@ export const DEFAULT_SOURCES = [
   { name: 'Google News: Fed / rates', kind: 'gnews', url: 'Federal Reserve OR FOMC OR "interest rates" OR Powell', official: 0, weight: 1, every_min: 15, topic: 'Macro & policy' },
   { name: 'Google News: AI launches', kind: 'gnews', url: 'OpenAI OR Anthropic OR Gemini OR "new AI model" OR DeepSeek', official: 0, weight: 1, every_min: 15, topic: 'AI & data' },
   { name: 'Google News: crypto', kind: 'gnews', url: 'bitcoin OR ethereum OR "crypto ETF" OR stablecoin', official: 0, weight: 1, every_min: 15, topic: 'Web3' },
+  // Migration 17 adds these two to databases that already have a list.
+  { name: 'Google News: US politics, crypto and AI', kind: 'gnews', url: '(Trump OR Congress OR Senate OR "White House") (crypto OR bitcoin OR stablecoin OR "artificial intelligence")', official: 0, weight: 1, every_min: 15, topic: 'Macro & policy' },
+  { name: 'Google News: US politics and stocks', kind: 'gnews', url: '(tariffs OR Trump OR "Supreme Court") ("stock market" OR Nasdaq OR Nvidia OR chips)', official: 0, weight: 1, every_min: 15, topic: 'Macro & policy' },
+  // Migration 18.
+  { name: 'Google News: memes and viral videos', kind: 'gnews', url: '(meme OR "goes viral" OR "viral video" OR "internet reacts")', official: 0, weight: 1, every_min: 20, topic: 'Internet culture' },
 ];
 
 export const SOURCE_KINDS = ['rss', 'hn', 'gnews', 'page'];

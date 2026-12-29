@@ -70,6 +70,37 @@ async function testScheduledFetch(xApi, requests) {
   assert.equal((await engineBudget(root)).used, before, 'Digest reads do not use the watcher cap');
   assert.equal((await xApi.getBudgetStatusAsync(root)).todayReads - ledgerBefore, bought, 'Digest reads count against the daily plan cap');
   assert.equal(await digest.runScheduledFetch(root, at + 60_000), undefined, 'A slot runs once');
+
+  // The daily brief's own X search: off by default, once a day, never over its limit, and no second try after an error.
+  const { briefReadsStatus, readXForBrief } = await engineImport('briefReads.mjs');
+  const { updateSettings } = await engineImport('settings.mjs');
+  const schedule = process.env.X_FETCH_SCHEDULE_ACTIVE;
+  delete process.env.X_FETCH_SCHEDULE_ACTIVE;
+  requests.length = 0;
+  assert.equal(await readXForBrief(root, at), undefined);
+  assert.equal(requests.length, 0, 'Nothing is read from X until an Admin allows it');
+  for (const bad of [-1, 11, 'lots', null]) await assert.rejects(updateSettings({ briefReadsUsd: bad }, root), /from \$0 to \$10/);
+  await updateSettings({ briefReadsUsd: 2 }, root);
+  const paidBefore = (await xApi.getBudgetStatusAsync(root)).todayReads;
+  const both = await Promise.all([readXForBrief(root, at), readXForBrief(root, at)]);
+  assert.equal(both.filter(Boolean).length, 1, 'Two workers, one search');
+  const asked = requests.reduce((s, q) => s + Number(q.get('max_results')), 0);
+  const paid = (await xApi.getBudgetStatusAsync(root)).todayReads - paidBefore;
+  assert.ok(paid > 300 && paid <= 400 && asked <= 400, `$2 buys at most 400 reads, asked ${asked}, paid ${paid}`);
+  assert.equal((await briefReadsStatus(root)).last.reads, paid);
+  assert.equal(await readXForBrief(root, at + 3_600_000), undefined, 'Once a day');
+  process.env.X_FETCH_SCHEDULE_ACTIVE = '1';
+  assert.equal(await readXForBrief(root, at + 86_400_000), undefined, 'The full schedule already reads X');
+  delete process.env.X_FETCH_SCHEDULE_ACTIVE;
+  let tried = 0;
+  globalThis.fetch = async () => { tried += 1; return new Response('{"detail":"no credits"}', { status: 402 }); };
+  assert.match(await readXForBrief(root, at + 86_400_000), /failed/);
+  assert.ok((await briefReadsStatus(root)).last.error);
+  const triedOnce = tried;
+  assert.equal(await readXForBrief(root, at + 90_000_000), undefined);
+  assert.equal(tried, triedOnce, 'No second try that day');
+  if (schedule !== undefined) process.env.X_FETCH_SCHEDULE_ACTIVE = schedule;
+  await updateSettings({ briefReadsUsd: 0 }, root);
 }
 
 async function testHeyOpen(xApi) {
@@ -104,6 +135,11 @@ async function testHeyOpen(xApi) {
   const plain = xApi.mapTweets({ tweets: [tweet('8', 'e', 'Cursor shipped a new feature', { like_count: 50, impression_count: 1000 })],
     users, source: 'Keyword Search', priority: 'Normal', topic: 'All', existingSet: new Set(), now });
   assert.equal(plain.length, 0);
+  // Unless a small account beats its own size. Bots and spam still stay out.
+  const small = xApi.mapTweets({ tweets: [tweet('9', 'f', 'Cursor shipped a new feature', { like_count: 50, impression_count: 1900 }), tweet('10', 'b', 'Cursor is great', { like_count: 50, impression_count: 1900 }),
+    tweet('11', 'f', 'Cursor giveaway! retweet to win', { like_count: 50, impression_count: 1900 })],
+    users: [...users, user('f', 'smallfounder', 1500, { description: 'Co-founder of a thing' })], source: 'Keyword Search', priority: 'Normal', topic: 'All', existingSet: new Set(), now });
+  assert.deepEqual(small.map((p) => [p.xPostId, p.authorKind]), [['9', 'founder']]);
 
   const dashes = hey.applyReplyGuards('Open models are good enough — what is missing is context. Hey Open fixes that.');
   assert.equal(dashes.text, 'Open models are good enough, what is missing is context. @heyopenai fixes that.');
@@ -359,7 +395,7 @@ try {
   // The empty temporary root avoids .env entirely; no production connection is possible.
   const db = await database.getDb(root);
   assert.equal(db.dialect, 'sqlite');
-  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]);
+  assert.deepEqual((await db.all('SELECT version FROM engine_migrations ORDER BY version')).map((r) => Number(r.version)), [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19]);
   let seed = 1729;
   const random = () => { seed = (Math.imul(1664525, seed) + 1013904223) >>> 0; return seed / 2 ** 32; };
   const accounts = [];

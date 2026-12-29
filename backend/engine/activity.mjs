@@ -105,11 +105,11 @@ export async function postedHistory({ platform, account, userId, search, before,
   if (userId) add('a.subject_id = ?', Number(userId));
   const words = String(search || '').trim().slice(0, 100);
   if (words) add("(LOWER(a.detail) LIKE ? ESCAPE '!' OR LOWER(a.post_label) LIKE ? ESCAPE '!')", like(JSON.stringify(words).slice(1, -1)), like(words));
-  const from = `FROM engine_activity a LEFT JOIN engine_work w ON w.post_key = a.post_key WHERE `;
+  const from = `FROM engine_activity a LEFT JOIN engine_work w ON w.post_key = a.post_key LEFT JOIN engine_own_posts o ON o.id = a.post_key WHERE `;
   const { n } = await db.get(`SELECT COUNT(*) AS n ${from}${where.join(' AND ')}`, ...params);
   if (Number(before) > 0) add('a.id < ?', Number(before));
   const size = Math.min(200, Math.max(1, Number(limit) || 30));
-  const rows = await db.all(`SELECT a.*, w.draft_text, w.approver_id ${from}${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`, ...params, size + 1);
+  const rows = await db.all(`SELECT a.*, w.draft_text, w.approver_id, o.extra AS own_extra ${from}${where.join(' AND ')} ORDER BY a.id DESC LIMIT ?`, ...params, size + 1);
   const used = await db.all(`SELECT a.platform, a.detail FROM engine_activity a WHERE ${went} ORDER BY a.id DESC LIMIT 2000`);
   const numbers = await numbersFor(rows.map((r) => parseJson(r.detail, {}).url), rootDir);
   return {
@@ -118,7 +118,7 @@ export async function postedHistory({ platform, account, userId, search, before,
       // On X the person who pressed Post approved it. Elsewhere the approval came first.
       const approver = r.action === 'reply_verified' ? d.openedBy : r.platform === 'x' ? r.user_id : d.approverId ?? r.approver_id;
       return {
-        id: Number(r.id), at: r.at, platform: r.platform, text: d.text || r.draft_text || '', url: d.url || null, account: d.account || null, result: numbers(d.url),
+        id: Number(r.id), at: r.at, platform: r.platform, text: d.text || r.draft_text || '', url: d.url || null, account: d.account || null, result: numbers(d.url), from: parseJson(r.own_extra, {})?.from || null,
         writerId: r.subject_id === null ? null : Number(r.subject_id), writerName: r.subject_name, approverId: approver === null || approver === undefined ? null : Number(approver),
         postKey: r.post_key, postUrl: r.post_url, postLabel: r.post_label,
       };

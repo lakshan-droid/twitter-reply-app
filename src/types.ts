@@ -17,6 +17,7 @@ export type PostStatus =
 
 export type NavPage =
   | 'Overview'
+  | 'Daily Recommendations'
   | 'Feed'
   | 'Regional Trends'
   | 'Approval Queue'
@@ -151,6 +152,8 @@ export interface TweetPost {
   watchlistName?: string | null;
   /** Pictures and videos in the post, from X. */
   media?: XMedia[];
+  /** What the AI saw in them. */
+  mediaAbout?: string;
   /** Claude-written suggestions: style of each, when and by which model, and status. */
   aiStyles?: string[];
   aiGeneratedAt?: string | null;
@@ -295,7 +298,62 @@ export interface ConnectedSites {
 }
 
 /** A new post written by the team: a private draft, or waiting for approval. */
-export interface PostSource { url: string; author: string; draft: string }
+/** One topic people talk about right now. Counted by the engine, named by the AI. */
+/** How a trend or post relates to us. Under 6 it does not fit. */
+export interface Fit { score: number; how: 'product' | 'topic' | 'fun' | 'none'; line: string; account: string; name: string }
+export interface LiveTrend {
+  fit: Fit | null;
+  id: number; name: string; why: string; direction: 'rising' | 'steady' | 'cooling'; isNew: boolean; recent: number; total: number;
+  sites: string[]; themes: string[]; items: { key: string; site: string; at: string; text: string; url: string; by: string; xPostId?: string }[];
+}
+export interface LiveTrends { trends: LiveTrend[]; checkedAt: string | null; by: 'meaning' | 'words' | null; problem: string | null }
+
+/** What a post or a text can be rejected on. Mirrors backend/engine/criteria.mjs. */
+export type PostCriterion = 'freshness' | 'performance' | 'fit' | 'risk';
+export type TextCriterion = 'originality' | 'personality' | 'engagement' | 'human' | 'safe';
+export type Scores = Record<TextCriterion, number>;
+
+/** When to post, in milliseconds. After `until` the original is too old. */
+export interface PostWindow { from: number; to: number; until: number; basis: 'own' | 'field' | 'fresh'; state: 'later' | 'now' | 'late' | 'gone' }
+export interface TodaysPlan {
+  at: string | null; /** The X search before the list is written: its daily limit, and how the last one went. */ x: { usd: number; last: { at: string; reads: number; usd: number; kept: number; error: string | null } | null }; looked?: number; passed?: number; wrote?: number;
+  /** What did not make it: by the engine, or by the person in `by`. */
+  rejected: { account: string; idea: string; text: string; format?: PostFormat; concept?: string; source: { name: string; url: string; author: string }; criterion: PostCriterion | TextCriterion; label: string; why: string; by: string | null }[];
+  /** After a rejection: why there is no new idea. */
+  note?: string | null;
+  accounts: {
+    account: string; name: string; checked: boolean;
+    /** Hours in UTC. */
+    bestTime: { from: number; to: number; basis: 'own' | 'field' } | null;
+    ideas: { idea: string; why: string; works?: string; window: PostWindow | null; text: string; check: string[]; borrowed?: string; format?: PostFormat; concept?: string; mix?: string | null; scores?: Scores | null; reference: PostReference | null; source: { name: string; url: string; author: string }; used: { status: OwnPost['status']; by: string } | null }[];
+  }[];
+}
+
+/** What the team keeps changing in the AI's drafts. */
+export interface EditLessons { lessons: { account: string; rule: string; seen: number }[]; asWritten: number; changed: number; ownWords: number; sentBack: number; needed: number }
+
+/** The post a suggestion comes from. Read by the server from what the engine stored, never written by the AI. */
+export interface PostReference {
+  kind: 'x' | 'site' | 'news'; platform: string; url: string; author: string; name: string; text: string; image: string | null; postedAt: string; checkedAt: string | null;
+  views: number | null; likes: number | null; reposts: number | null; replies: number | null; followers: number | null;
+  /** Views against its followers, and against what the account usually gets. */
+  reach: number | null; usual: number | null; /** Other sites: it is in this best percentage of the posts we read there. */ top?: number | null; outlets?: number; /** Posts on X about this news story. */ xPosts?: number; proof: 'viral' | 'rising' | 'unproven' | 'news';
+}
+
+export type FindKind = 'fun' | 'small' | 'founder' | 'brand' | 'news' | 'politics';
+/** A post that passed our rules: fresh, and doing far better than normal for its size. */
+export interface Find { key: string; reference: PostReference; fresh: 'top' | 'preferred' | 'accepted' | 'growing'; kinds: FindKind[]; score: number; fit: Fit | null; topic: { name: string; why: string; direction: string } | null }
+export interface Finds { finds: Find[]; /** Did well, but the engine says it does not fit us. */ unfit: Find[]; total: number; looked: number; out: { weak: number; fading: number; noNumbers: number; rejected: number; unfit: number } }
+
+/** What kind of post it is. A picture or video comes with a concept: what someone has to make first. */
+export type PostFormat = 'line' | 'creative' | 'video' | 'quote' | 'hijack' | 'founder';
+export interface Shape { format?: PostFormat; concept?: string }
+
+export interface PostSource extends Shape { url: string; author: string; draft: string; borrowed?: string; /** The idea in today's plan it started from. */ idea?: string; ref?: PostReference }
+
+/** A suggestion on screen: what the AI first wrote, what it is now, and how it got there. */
+export interface SuggestionState extends Shape { first: string; text: string; label: string; borrowed: string; check: string[]; log: { ask: string; said: string }[] }
+export interface Suggestion extends SuggestionState { past: SuggestionState[]; sent?: 'draft' | 'approval' }
 
 /** Who an X account is and how it talks. `checked` is false for our first draft. */
 export interface Persona {
@@ -318,7 +376,8 @@ export interface OurVersions {
   fits: boolean;
   works: string;
   reason: string;
-  versions: { angle: string; text: string; check: string[] }[];
+  versions: { angle: string; text: string; check: string[]; borrowed: string; format?: PostFormat; concept?: string }[];
+  reference: PostReference | null;
   /** Accounts that already have a version of the same post. */
   already: string[];
 }
@@ -356,6 +415,8 @@ export interface PostedItem {
   postKey: string | null;
   postUrl: string | null;
   postLabel: string | null;
+  /** For a new post: the one it came from. */
+  from?: PostSource | null;
   /** Its numbers on X at the last check, or gone when it was deleted there. */
   result?: { gone?: boolean; views?: number; likes?: number; replies?: number; checkedAt?: string } | null;
 }
@@ -492,8 +553,16 @@ export interface EngineBudget {
   categories: Record<BudgetCategory, { share: number; cap: number; used: number; remaining: number; duplicates: number }>;
 }
 
+/** How likely our reply to a post is to be seen (0-100), and why. */
+export interface ReplyChance {
+  score: number;
+  reasons: Array<{ good: boolean; text: string }>;
+}
+
 export interface EngineWorkerStatus {
   alive: boolean;
+  /** All scheduled X reading is on (X_FETCH_SCHEDULE_ACTIVE=1 on the worker). */
+  fullSchedule: boolean;
   lastHeartbeat: string | null;
   pid: number | null;
   host: string | null;
@@ -511,6 +580,8 @@ export interface EngineSettings {
   dailyReadCap: number;
   budgetShares: Record<BudgetCategory, number>;
   viralThreshold: number;
+  /** X reads for learning while the full schedule is paused. */
+  learningReads: 'off' | 'follow' | 'starred';
   aiAutoDraft: boolean;
   aiDailyLimit: number;
   aiProvider: 'cli' | 'api';
@@ -518,6 +589,8 @@ export interface EngineSettings {
   brandVoice: string;
   redditEnabled: boolean;
   redditDailyBudgetUsd: number;
+  /** Most to spend on X each day for Daily Recommendations. 0 = off. */
+  briefReadsUsd: number;
   worldSubreddits: string[];
   worldKeywords: string[];
   defaultXAccount: string;

@@ -6,6 +6,7 @@
 // data comes in.
 import { FEATURE_LABELS, FEATURE_NAMES } from './features.mjs';
 import { applyCalibration } from './calibration.mjs';
+import { scoreTrees } from './trees.mjs';
 
 export const MIN_SAMPLES = 150;
 export const MIN_POSITIVES = 15;
@@ -60,16 +61,25 @@ function standardize(x, model) {
 export function predict(model, x) {
   // A model trained on an older feature list can still score: map by name.
   const byName = new Map(FEATURE_NAMES.map((n, i) => [n, x[i]]));
-  const xs = standardize(
-    model.names.map((n) => byName.get(n) ?? 0),
-    model
-  );
-  let z = model.bias;
-  const contrib = [];
-  for (let i = 0; i < xs.length; i += 1) {
-    const c = model.weights[i] * xs[i];
-    z += c;
-    contrib.push({ name: model.names[i], c });
+  const raw = model.names.map((n) => byName.get(n) ?? 0);
+  let z;
+  let contrib = [];
+  if (model.kind === 'trees') {
+    ({ z, contrib } = scoreTrees(model, raw));
+    // Signals training never saw keep their hand-tuned weight (see keepUntested).
+    for (const [name, weight] of Object.entries(model.extra || {})) {
+      const c = weight * (byName.get(name) ?? 0);
+      z += c;
+      contrib.push({ name, c });
+    }
+  } else {
+    const xs = standardize(raw, model);
+    z = model.bias;
+    for (let i = 0; i < xs.length; i += 1) {
+      const c = model.weights[i] * xs[i];
+      z += c;
+      contrib.push({ name: model.names[i], c });
+    }
   }
   const reasons = contrib
     .filter((r) => Math.abs(r.c) > 0.15)
@@ -117,6 +127,31 @@ export function trainLogistic(samples, { epochs = 400, lr = 0.15, l2 = 0.02 } = 
     for (let j = 0; j < d; j += 1) weights[j] -= step * (g[j] / swSum + l2 * weights[j]);
   }
   return { kind: 'logistic', names: FEATURE_NAMES, weights, bias, mean, std };
+}
+
+/** Fewer examples than this say nothing about a signal. */
+export const MIN_SEEN = 20;
+
+/**
+ * Training cannot judge a signal it (almost) never saw, and would switch it off. Those keep their hand-tuned
+ * starting weight until there are enough examples.
+ */
+export function keepUntested(model, samples) {
+  const start = heuristicModel();
+  const seenEnough = (j) => samples.filter((s) => s.x[j] !== 0).length >= MIN_SEEN;
+  if (model.kind === 'trees') {
+    const extra = Object.fromEntries(FEATURE_NAMES.flatMap((name, j) => (start.weights[j] && !seenEnough(j) ? [[name, start.weights[j]]] : [])));
+    return { ...model, extra, untested: Object.keys(extra) };
+  }
+  const out = { ...model, weights: [...model.weights], mean: [...model.mean], std: [...model.std], untested: [] };
+  FEATURE_NAMES.forEach((name, j) => {
+    if (!start.weights[j] || seenEnough(j)) return;
+    out.weights[j] = start.weights[j];
+    out.mean[j] = 0;
+    out.std[j] = 1;
+    out.untested.push(name);
+  });
+  return out;
 }
 
 // ---------------------------------------------------------------- evaluation

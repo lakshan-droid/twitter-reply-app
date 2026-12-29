@@ -8,7 +8,8 @@
     "server": "node backend/server.mjs",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "worker": "node backend/worker.mjs"
+    "worker": "node backend/worker.mjs",
+    "test": "node scripts/run-tests.mjs"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.19.0",

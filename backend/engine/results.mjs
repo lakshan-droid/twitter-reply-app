@@ -5,6 +5,7 @@ import { gatewayLookup } from './xgateway.mjs';
 import { allowance } from './budget.mjs';
 import { getDb, inList, parseJson } from './db.mjs';
 import { cleanHandle, listPersonas } from './personas.mjs';
+import { draftBehind } from './similar.mjs';
 import { cleanEnvToken, ensureXAccountsLoaded, loadEnvFile } from '../xApi.mjs';
 
 const HOUR = 3_600_000;
@@ -15,6 +16,8 @@ const LOOK_BACK = 30 * DAY;
 const RETRY = 10 * 60_000;
 /** Fewer than this on either side is luck, not a pattern. */
 const ENOUGH = 5;
+/** Styles and kinds of post are many small groups, where luck shows up more often. */
+const ENOUGH_KINDS = 8;
 
 const statusId = (url) => String(url || '').match(/\/status(?:es)?\/(\d+)/)?.[1] || null;
 const flat = (value) => String(value || '').replace(/\s+/g, ' ').trim();
@@ -51,13 +54,13 @@ async function addNew(db, now) {
 const plainText = (tweet) => String(tweet.note_tweet?.text || tweet.text || '').replace(/^(@\w+\s+)+/, '').replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').trim();
 
 /** Read the numbers of posts that are due. Safe to run twice at once: a post is claimed before it is read. */
-export async function checkResults(rootDir = process.cwd(), { now = Date.now(), userId = null } = {}) {
+export async function checkResults(rootDir = process.cwd(), { now = Date.now(), userId = null, maxReads = Infinity } = {}) {
   const db = await getDb(rootDir);
   const added = await addNew(db, now);
   const due = await db.all('SELECT x_post_id FROM engine_results WHERE next_check_ms <= ? ORDER BY next_check_ms LIMIT 100', now);
   if (!due.length) return { added, checked: 0 };
   if (!cleanEnvToken(loadEnvFile(rootDir).X_API_BEARER_TOKEN)) return { added, checked: 0, waiting: due.length, reason: 'X is not connected on this server (X_API_BEARER_TOKEN).' };
-  const allowed = await allowance('ops', due.length, rootDir);
+  const allowed = await allowance('ops', Math.min(due.length, maxReads), rootDir);
   if (!allowed) return { added, checked: 0, waiting: due.length, reason: "Today's X read limit is used up. The rest is checked tomorrow." };
 
   const wanted = inList(due.slice(0, allowed).map((r) => r.x_post_id));
@@ -100,12 +103,16 @@ const TRAITS = [
   ['went out within 30 minutes of the post it answers', (r) => (r.waitMin === null ? null : r.waitMin <= 30)],
 ];
 
+/** One yes-or-no question per reply style and per kind of post answered, for the replies where it is known. */
+const kindTraits = (rows) => [['style', (v) => `uses the "${v}" style`], ['answers', (v) => `answers a ${v.toLowerCase()} post`]].flatMap(([field, name]) =>
+  [...new Set(rows.map((r) => r[field]).filter(Boolean))].map((v) => [name(v), (r) => (r[field] ? r[field] === v : null), ENOUGH_KINDS]));
+
 /** Traits whose posts got clearly more or fewer views, each post measured against the usual one of its account and kind. */
 function patterns(rows) {
-  return TRAITS.flatMap(([trait, has]) => {
+  return [...TRAITS, ...kindTraits(rows)].flatMap(([trait, has, enough = ENOUGH]) => {
     const sides = { true: [], false: [] };
     for (const r of rows) if (has(r) !== null && r.share !== null) sides[has(r)].push(r.share);
-    if (sides.true.length < ENOUGH || sides.false.length < ENOUGH || !median(sides.false)) return [];
+    if (sides.true.length < enough || sides.false.length < enough || !median(sides.false)) return [];
     const times = median(sides.true) / median(sides.false);
     return times >= 1.3 || times <= 0.7 ? [{ trait, times: Number(times.toFixed(1)), n: sides.true.length, others: sides.false.length }] : [];
   }).sort((a, b) => b.times - a.times);
@@ -117,13 +124,15 @@ const card = (r) => ({ url: r.url, kind: r.kind, text: r.text, views: r.views, l
 export async function resultsSummary(rootDir = process.cwd(), { days = 60, now = Date.now() } = {}) {
   const db = await getDb(rootDir);
   const all = (await db.all(
-    `SELECT r.*, p.posted_at AS parent_at, p.text AS parent_text FROM engine_results r LEFT JOIN engine_posts p ON p.x_post_id = r.parent_x_id
+    `SELECT r.*, p.posted_at AS parent_at, p.text AS parent_text, p.post_type AS parent_type, p.ai_suggestions, p.ai_styles FROM engine_results r LEFT JOIN engine_posts p ON p.x_post_id = r.parent_x_id
      WHERE r.posted_ms >= ? ORDER BY r.posted_ms DESC LIMIT 1000`, now - days * DAY)).filter((r) => !r.dropped);
   const rows = all.map((r) => {
     const checks = parseJson(r.checks, {});
     const day = checks['24h'] || checks['3d'] || null;
+    const drafts = r.kind === 'reply' ? parseJson(r.ai_suggestions, []) : [];
+    const draft = draftBehind(r.body, drafts);
     const wait = r.parent_at ? (Number(r.posted_ms) - Date.parse(r.parent_at)) / 60_000 : NaN;
-    return { url: r.url, kind: r.kind, account: r.account || 'Unknown account', text: r.body, day, share: null, waitMin: Number.isFinite(wait) && wait >= 0 ? wait : null, about: flat(r.parent_text).slice(0, 160),
+    return { url: r.url, kind: r.kind, account: r.account || 'Unknown account', text: r.body, day, share: null, answers: r.parent_type && r.parent_type !== 'Other' ? r.parent_type : null, style: draft === null ? null : parseJson(r.ai_styles, [])[drafts.indexOf(draft)] || null, waitMin: Number.isFinite(wait) && wait >= 0 ? wait : null, about: flat(r.parent_text).slice(0, 160),
       views: Number(day?.views ?? r.views ?? 0), likes: Number(day?.likes ?? r.likes ?? 0), replies: Number(day?.replies ?? r.replies ?? 0), postedAt: new Date(Number(r.posted_ms)).toISOString() };
   });
   const known = rows.filter((r) => r.day);

@@ -12,6 +12,7 @@ import { closeAll, getDb, getDbTarget, getState, nowIso, setState } from './engi
 import { ensureSeedData } from './engine/watchlists.mjs';
 import { getBudgetStatus } from './engine/budget.mjs';
 import { collectOutcomes, recheckDue } from './engine/learning/collect.mjs';
+import { runLearningReads } from './engine/learning/lean.mjs';
 import { rescoreRecent } from './engine/learning/scoring.mjs';
 import { runDailyLearning } from './engine/learning/daily.mjs';
 import { tagPosts } from './engine/learning/postTypes.mjs';
@@ -26,6 +27,9 @@ import { runScheduledFetch } from './engine/digest.mjs';
 import { detectEvents } from './engine/agent/events.mjs';
 import { runAgentCycle } from './engine/agent/run.mjs';
 import { runNightly } from './engine/agent/nightly.mjs';
+import { refreshTrends } from './engine/trends.mjs';
+import { judgeAll } from './engine/finds.mjs';
+import { runDailyPlan } from './engine/plan.mjs';
 
 const TICK_MS = 5_000;
 const LEASE_MS = 60_000;
@@ -89,6 +93,8 @@ const JOBS = [
     }),
   },
   // ---- learning engine ----
+  // While the schedule is paused: only what learning needs, if an Admin switched it on (own daily limit).
+  { name: 'learning-reads', everyMs: 60_000, run: () => (FETCH_SCHEDULE_PAUSED ? runLearningReads() : undefined) },
   { name: 'recheck-early', everyMs: 60_000, run: pauseGate(() => recheckDue()) },
   {
     name: 'rescore-recent',
@@ -126,6 +132,18 @@ const JOBS = [
       return r.skipped ? undefined : `daily learning done: ${r.summary}`;
     },
   },
+  // ---- what people are starting to talk about (hourly, from posts we already have) ----
+  {
+    name: 'live-trends',
+    everyMs: 5 * 60_000,
+    run: async () => {
+      const r = await refreshTrends();
+      if (r.skipped) return undefined;
+      const fits = await judgeAll();
+      return `${r.found} live trend(s) in ${r.looked} post(s) and stories, ${fits} checked for how they fit us${r.problem ? ` · grouped by words, the AI said: ${r.problem}` : ''}`;
+    },
+  },
+  { name: 'daily-plan', everyMs: 10 * 60_000, run: () => runDailyPlan() },
   // ---- Claude reply suggestions ----
   { name: 'draft-replies', everyMs: 60_000, run: () => autoDraftSuggestions({ limit: 4 }) },
   // ---- always-on agent (docs/AGENT.md) ----
@@ -216,6 +234,7 @@ async function main() {
         pid: process.pid,
         host: os.hostname(),
         id: WORKER_ID,
+        fullSchedule: !FETCH_SCHEDULE_PAUSED,
         jobs: JOBS.map((j) => ({ name: j.name, everyMs: j.everyMs, last: lastResult.get(j.name) || null })),
       });
     } catch (err) {

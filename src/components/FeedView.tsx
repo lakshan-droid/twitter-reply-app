@@ -1,5 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { PostMedia } from './PostMedia';
+import { ReplyBadge } from './ReplyChance';
+import { chanceOf } from '../utils/engineClient';
 import { Image as ImageIcon } from 'lucide-react';
 import { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS } from '../utils/heyOpenTopics';
 import {
@@ -20,6 +22,7 @@ import {
 } from 'lucide-react';
 import {
   PostedWithin,
+  ReplyChance,
   SortOption,
   StatusFilter,
   TeamMember,
@@ -48,6 +51,7 @@ interface FeedViewProps {
   onChangePostedWithin: (w: PostedWithin) => void;
   /** Posts at or above this predicted chance (0..1) count as "Likely viral". */
   viralThreshold?: number;
+  replyChances: Record<string, ReplyChance>;
   selectedRowIds: Set<number>;
   onToggleRowCheck: (id: number) => void;
   onClearChecked: () => void;
@@ -90,6 +94,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
   activePostId,
   onOpenPost,
   onOpenAddModal,
+  replyChances,
   onFetchLivePosts: _onFetchLivePosts,
   isFetchingLive: _isFetchingLive,
   isAdmin: _isAdmin = false,
@@ -164,6 +169,8 @@ export const FeedView: React.FC<FeedViewProps> = ({
               ))}
             </optgroup>
             <optgroup label="AI and crypto topics">
+            <option value="Founder posts">Founder posts</option>
+            <option value="US politics x crypto, AI, stocks">US politics x crypto, AI, stocks</option>
             <option value="Agents / computer use">Agents / computer use</option>
             <option value="Coding agents / vibe coding">Coding agents / vibe coding</option>
             <option value="Model launch / new model">Model launch / new model</option>
@@ -193,7 +200,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
             value={sortBy}
             onChange={(e) => onChangeSort(e.target.value as SortOption)}
           >
-            <option value="Best right now">Sort: Best right now</option>
+            <option value="Best right now">Sort: Best to reply now</option>
             <option value="Latest">Sort: Latest</option>
             <option value="Viral chance">Sort: Viral chance</option>
             <option value="Fastest growing">Sort: Fastest growing</option>
@@ -372,6 +379,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                   <th style={{ width: 36 }}></th>
                   <th>Post</th>
                   <th>Topic</th>
+                  <th title="How likely our reply is to be seen, from 0 to 100">Reply chance</th>
                   <th title="Engine's predicted chance this post goes viral">Viral</th>
                   <th>Engagement</th>
                   <th>Status</th>
@@ -436,6 +444,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                           {post.subtopic || post.categories[0] || 'AI'}
                         </span>
                       </td>
+                      <td>{chanceOf(replyChances, post) ? <ReplyBadge chance={chanceOf(replyChances, post)} /> : <span style={{ fontSize: 12, color: 'var(--muted)' }}>—</span>}</td>
                       <td>
                         <ViralChance post={post} threshold={viralThreshold} />
                       </td>
@@ -554,6 +563,7 @@ export const FeedView: React.FC<FeedViewProps> = ({
                 >
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
                     <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                      {post.status === 'New' && <ReplyBadge chance={chanceOf(replyChances, post)} />}
                       {post.categories.map((c) => (
                         <span key={c} className="cat-pill">
                           {c}
@@ -682,7 +692,7 @@ const ViralChance: React.FC<{ post: TweetPost; threshold: number }> = ({ post, t
   const why = (post.scoreReasons || []).map((r) => `${r.impact > 0 ? '▲' : '▼'} ${r.label}`).join(' · ');
   return (
     <div title={why || undefined}>
-      <span style={{ fontSize: 12.5, fontWeight: 750, color: hot ? 'var(--coral)' : 'var(--ink-secondary)', display: 'block' }}>
+      <span style={{ fontSize: 12.5, fontWeight: 750, whiteSpace: 'nowrap', color: hot ? 'var(--coral)' : 'var(--ink-secondary)', display: 'block' }}>
         {hot ? '🔥 ' : ''}
         {pct}%
         {agentBadge}

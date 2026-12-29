@@ -19,11 +19,13 @@ import {
 import {
   AdminSettings,
   NavPage,
+  ReplyChance,
   TeamMember,
   TweetPost,
 } from '../types';
 import { formatCompactNumber } from '../utils/replyHelpers';
 import { buildShareableText, downloadPostsCsv } from '../utils/exportLinks';
+import { ReplyNowCard } from './ReplyChance';
 import { DotMatrixNumber } from './DotMatrixNumber';
 
 interface AtlasOverviewProps {
@@ -31,6 +33,9 @@ interface AtlasOverviewProps {
   actor: TeamMember;
   teamMembers: TeamMember[];
   adminSettings: AdminSettings;
+  replyChances: Record<string, ReplyChance>;
+  /** Opens the feed with the best posts to reply to on top. */
+  onSeeBest: () => void;
   onNavigate: (page: NavPage) => void;
   onOpenPost: (postId: number) => void;
   onOpenCommandPalette: () => void;
@@ -54,6 +59,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
   actor,
   teamMembers,
   adminSettings,
+  replyChances,
+  onSeeBest,
   onNavigate,
   onOpenPost,
   onOpenCommandPalette,
@@ -138,6 +145,8 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
     'Watchlist',
     HEYOPEN_ALL_TOPIC,
     ...HEYOPEN_TOPICS,
+    'Founder posts',
+    'US politics x crypto, AI, stocks',
     // Tab 1: AI (12)
     'Benchmarks / evals',
     'AI & jobs / society',
@@ -338,6 +347,9 @@ export const AtlasOverview: React.FC<AtlasOverviewProps> = ({
           <div className="ruler-ticks" aria-hidden="true" />
         </div>
       </div>
+
+      <ReplyNowCard posts={posts} chances={replyChances} onOpenPost={onOpenPost} onSeeAll={onSeeBest} />
+
 
       {/* FULL-WIDTH TRENDING TWEET LINKS SECTION (Click any tweet to open side drawer) */}
       <section className="atlas-card" style={{ padding: 18 }} aria-label="Trending tweet links">

@@ -596,6 +596,80 @@ function schema(d) {
         'ALTER TABLE engine_posts ADD COLUMN media TEXT',
       ],
     },
+    {
+      version: 14,
+      name: 'how hot the news behind a post was when we scored it',
+      statements: [
+        // The heat fades within hours, so training can only learn from what was written down at the time.
+        `ALTER TABLE engine_predictions ADD COLUMN news_heat ${REAL}`,
+      ],
+    },
+    {
+      version: 15,
+      name: 'live trends, and what the pictures in posts show',
+      statements: [
+        // history: JSON, one point per look: { at, items, speed }. items: JSON keys like 'x:12', 'world:7', 'news:3'.
+        `CREATE TABLE IF NOT EXISTS engine_trends (
+          id ${ID},
+          name TEXT NOT NULL,
+          why TEXT NOT NULL DEFAULT '',
+          items TEXT NOT NULL DEFAULT '[]',
+          history TEXT NOT NULL DEFAULT '[]',
+          stats TEXT NOT NULL DEFAULT '{}',
+          first_ms ${INT} NOT NULL,
+          last_ms ${INT} NOT NULL
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_engine_trends_last ON engine_trends(last_ms)',
+        // What the AI saw in the post's pictures. Empty with a time means it could not look.
+        'ALTER TABLE engine_posts ADD COLUMN media_about TEXT',
+        `ALTER TABLE engine_posts ADD COLUMN media_about_ms ${INT}`,
+      ],
+    },
+    {
+      version: 16,
+      name: 'what people ask for and reject in single suggestions',
+      statements: [
+        // source_key: the X post id, or the address on another site. action: 'changed', 'new' or 'rejected' (ask holds the reason).
+        `CREATE TABLE IF NOT EXISTS engine_feedback (
+          id ${ID},
+          at_ms ${INT} NOT NULL,
+          user_id ${INT} NOT NULL,
+          source_key TEXT NOT NULL,
+          url TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          account TEXT NOT NULL DEFAULT '',
+          action TEXT NOT NULL,
+          ask TEXT NOT NULL DEFAULT '',
+          before_text TEXT NOT NULL DEFAULT '',
+          after_text TEXT NOT NULL DEFAULT ''
+        )`,
+        'CREATE INDEX IF NOT EXISTS idx_engine_feedback_source ON engine_feedback(source_key)',
+        'CREATE INDEX IF NOT EXISTS idx_engine_feedback_time ON engine_feedback(at_ms)',
+      ],
+    },
+    {
+      version: 17,
+      name: 'who wrote a post, how other sites grow, and US politics news',
+      statements: [
+        // author_kind: 'founder', 'brand' or empty, from the X profile. checks: [[time, likes + 2 x comments], ...]
+        'ALTER TABLE engine_posts ADD COLUMN author_kind TEXT',
+        "ALTER TABLE engine_world_items ADD COLUMN checks TEXT NOT NULL DEFAULT '[]'",
+        `INSERT INTO engine_news_sources (name, kind, url, topic, official, weight, every_min) SELECT 'Google News: US politics, crypto and AI', 'gnews', '(Trump OR Congress OR Senate OR "White House") (crypto OR bitcoin OR stablecoin OR "artificial intelligence")', 'Macro & policy', 0, 1, 15 WHERE EXISTS (SELECT 1 FROM engine_news_sources) ON CONFLICT (kind, url) DO NOTHING`,
+        `INSERT INTO engine_news_sources (name, kind, url, topic, official, weight, every_min) SELECT 'Google News: US politics and stocks', 'gnews', '(tariffs OR Trump OR "Supreme Court") ("stock market" OR Nasdaq OR Nvidia OR chips)', 'Macro & policy', 0, 1, 15 WHERE EXISTS (SELECT 1 FROM engine_news_sources) ON CONFLICT (kind, url) DO NOTHING`,
+      ],
+    },
+    {
+      version: 18,
+      name: 'news about memes and viral videos',
+      statements: [
+        `INSERT INTO engine_news_sources (name, kind, url, topic, official, weight, every_min) SELECT 'Google News: memes and viral videos', 'gnews', '(meme OR "goes viral" OR "viral video" OR "internet reacts")', 'Internet culture', 0, 1, 20 WHERE EXISTS (SELECT 1 FROM engine_news_sources) ON CONFLICT (kind, url) DO NOTHING`,
+      ],
+    },
+    {
+      version: 19,
+      name: 'how many followers the author of a post on another site has',
+      statements: ['ALTER TABLE engine_world_items ADD COLUMN author_followers INTEGER'],
+    },
   ];
 }
 

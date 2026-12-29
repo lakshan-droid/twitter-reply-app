@@ -1,9 +1,11 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { AlertTriangle, Brain, Check, GraduationCap, Star, ThumbsDown, ThumbsUp } from 'lucide-react';
-import { TweetPost } from '../types';
+import { EngineBudget, EngineSettings, EngineWorkerStatus, TweetPost } from '../types';
 import { liveAgeMin, timeAgoLabel } from '../utils/postTime';
 import { EngineInsights, learning, LearningDay, PatternRow } from '../utils/engineClient';
 import { errorText } from './FeedParts';
+import { EditLessonsCard } from './EditLessonsCard';
+import { LearningReadsCard } from './LearningReadsCard';
 import { OurResultsCard } from './OurResultsCard';
 import { Bars, count, dayName, Fold, Meter, pct, plural, StatusCard } from './EngineParts';
 
@@ -15,6 +17,9 @@ interface EngineInsightsViewProps {
   onSaveThreshold: (t: number) => void;
   onNotify: (msg: string) => void;
   onLearned: () => void;
+  settings: EngineSettings | null;
+  budget: EngineBudget | null;
+  worker: EngineWorkerStatus | null;
 }
 
 const DIMENSIONS: Array<{ key: string; label: string; one: string }> = [
@@ -102,7 +107,7 @@ const CatchChart: React.FC<{ days: LearningDay[] }> = ({ days }) => {
   );
 };
 
-export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, isAdmin, viralThreshold, onOpenPost, onSaveThreshold, onNotify, onLearned }) => {
+export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, isAdmin, viralThreshold, onOpenPost, onSaveThreshold, onNotify, onLearned, settings, budget, worker }) => {
   const [data, setData] = useState<EngineInsights | null>(null);
   const [error, setError] = useState('');
   const [running, setRunning] = useState(false);
@@ -163,6 +168,7 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, i
   const rows = data.latest?.patterns?.dimensions?.[dimension] ?? [];
   // One lucky post is not a pattern, so accounts need a few results first.
   const accounts = (data.latest?.accounts ?? []).filter((a) => a.labeledPosts >= 5);
+  const compared = model.metrics.compared as { simple: number | null; trees: number | null } | undefined;
   const ablation = model.metrics.ablation as Record<'withNew' | 'withoutNew', { auc?: number | null; earlyCatchRate?: number | null } | undefined> | undefined;
 
   return (
@@ -189,7 +195,18 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, i
         <div><dd>{count(totals.viral)}</dd><dt>went viral</dt></div>
       </dl>
 
+      <LearningReadsCard settings={settings} budget={budget} worker={worker} limits={data.learningLimits} isAdmin={isAdmin} onNotify={onNotify} onChanged={onLearned} />
+
       <OurResultsCard isAdmin={isAdmin} onNotify={onNotify} />
+
+      <EditLessonsCard key={data.edits.lessons.length} edits={data.edits} isAdmin={isAdmin} onNotify={onNotify} />
+
+      <section className="en-card">
+        <h3>Are its reply picks right?</h3>
+        {data.replyProof?.times != null
+          ? <p className="en-sub">Replies to posts it scored 65 or more got <b>{data.replyProof.times}×</b> the views of our other replies ({data.replyProof.top} against {data.replyProof.rest}).{data.replyProof.times < 1.2 && ' That is not clearly better yet. It keeps adjusting with every reply.'}</p>
+          : <p className="en-sub">It compares our replies to high-scoring posts with the rest. It needs at least 5 of each, with a result after 24 hours. So far: {data.replyProof?.top ?? 0} and {data.replyProof?.rest ?? 0}.</p>}
+      </section>
 
       <div className="en-two">
         <div>
@@ -247,7 +264,8 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, i
           <li><b>Scores</b> every post when it first sees it, then again as the post grows.</li>
           <li><b>Checks</b> about a day later whether the post really went viral for that account.</li>
           <li><b>Compares</b> its guesses with what happened, every night.</li>
-          <li><b>Learns</b> from the difference. A new version is only used if it beats the old one.</li>
+          <li><b>Learns</b> from the difference. A new version is only used if it does at least as well as the old one.</li>
+          <li><b>Listens</b> to how you change its drafts, and writes the next ones that way.</li>
         </ol>
       </Fold>
 
@@ -294,7 +312,8 @@ export const EngineInsightsView: React.FC<EngineInsightsViewProps> = ({ posts, i
           </table>
         </div>
         <p className="en-sub">
-          The ranking score runs from 0.5 (guessing) to 1.0 (perfect). {learned ? `Version ${model.id} learned from ${count(model.samples)} examples, ${count(model.positives)} of them viral.` : 'No version of our own yet.'} {plural(totals.snapshots, 'growth check')} stored.
+          The ranking score runs from 0.5 (guessing) to 1.0 (perfect). {learned ? `Version ${model.id} learned from ${count(model.samples)} examples, ${count(model.positives)} of them viral.` : 'No version of our own yet.'}
+          {learned && compared?.trees != null && ` It tried two methods: decision trees scored ${compared.trees.toFixed(3)} and simple weights ${compared.simple?.toFixed(3) ?? '—'}. This version uses ${model.kind === 'trees' ? 'decision trees' : 'simple weights'}.`} {plural(totals.snapshots, 'growth check')} stored.
           {ablation && ` Ranking score with the newest signals ${ablation.withNew?.auc?.toFixed(3) ?? '—'}, without them ${ablation.withoutNew?.auc?.toFixed(3) ?? '—'}. Caught early: ${pct(ablation.withNew?.earlyCatchRate)} with, ${pct(ablation.withoutNew?.earlyCatchRate)} without.`}
         </p>
         {data.latest?.summary && <p className="en-sub"><b>Report of {dayName(data.latest.day)}:</b> {data.latest.summary}</p>}

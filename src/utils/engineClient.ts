@@ -9,11 +9,18 @@ import {
   OwnPost,
   OurResults,
   OurVersions,
+  Finds,
+  PostFormat,
+  LiveTrends,
+  TodaysPlan,
+  EditLessons,
   Persona,
+  PostReference,
   PostSource,
   ConnectedSites,
   PostMedia,
   PostedPage,
+  ReplyChance,
   WorldFeed,
   EngineAccount,
   EngineBudget,
@@ -72,6 +79,7 @@ export type EngineOverlay = Partial<
     | 'aiError'
     | 'aiAccount'
     | 'media'
+    | 'mediaAbout'
     | 'aiAccountWhy'
     | 'likes'
     | 'reposts'
@@ -92,6 +100,8 @@ export interface AiStatus {
 export interface EngineSync {
   overlay: Record<string, EngineOverlay>;
   newPosts: TweetPost[];
+  /** By X id, for posts less than a day old. Not on the posts: it changes by the minute. */
+  replyChances: Record<string, ReplyChance>;
   /** Changes to the team's work since the last sync. */
   work: WorkItem[];
   budget: EngineBudget;
@@ -157,6 +167,7 @@ export function applyEngineSync(prev: TweetPost[], sync: Pick<EngineSync, 'overl
       p.views !== merged.views ||
       p.isViral !== merged.isViral ||
       p.starred !== merged.starred ||
+      p.mediaAbout !== merged.mediaAbout ||
       (p.media?.length ?? 0) !== (merged.media?.length ?? 0) ||
       !p.engineTracked;
     if (!differs) return p;
@@ -193,11 +204,35 @@ export const sendOwnPost = (body: { id: string; text: string; accountId: string;
 export const checkOwnPosts = () => call<{ finished: number }>('/own/check', 'POST', {});
 
 /** Write our own versions of a post. No account means the AI chooses the one that fits. */
+/** Posts worth building on right now. Reads nothing from X. */
+export const listFinds = () => call<Finds>('/finds');
+/** Judges the posts and trends nobody judged yet. */
+export const checkFit = () => call<Finds>('/finds/fit', 'POST');
+/** Nobody builds on this post any more. */
+export const rejectFind = (body: { url: string; criterion: string; reason: string }) => call<Finds>('/finds/reject', 'POST', body);
+/** The numbers behind a post, or null when the engine never saw it. */
+export const referenceOf = (url: string) => call<{ reference: PostReference | null }>(`/reference?url=${encodeURIComponent(url)}`).then((r) => r.reference);
+/** Change, replace or reject one suggestion. Uses one AI call. */
+export const revise = (body: { kind: 'reply' | 'post'; action: 'change' | 'new' | 'reject'; text: string; account: string; url: string; source: string; others: string[]; asked: string[]; format?: string; concept?: string; ask?: string; criterion?: string; reason?: string }) =>
+  call<{ text: string; label: string; borrowed: string; said: string; check: string[]; format?: PostFormat; concept?: string }>('/revise', 'POST', body);
 export const recreate = (body: { text: string; url: string; account: string; wish: string }) => call<OurVersions>('/recreate', 'POST', body);
 export const ourResults = {
   get: () => call<OurResults>('/results'),
   /** Admins: read the numbers that are due now. One X read per post. */
   check: () => call<{ check: { checked: number; added: number; waiting?: number; reason?: string }; results: OurResults }>('/results/check', 'POST'),
+};
+
+export const trends = {
+  list: () => call<LiveTrends>('/trends'),
+  /** Looks again, at most every ten minutes. Reads nothing from X. */
+  refresh: () => call<LiveTrends>('/trends/refresh', 'POST'),
+};
+export const plan = {
+  get: () => call<TodaysPlan>('/plan'),
+  /** One AI call for all accounts. */
+  write: () => call<TodaysPlan>('/plan', 'POST'),
+  /** Rejects the post behind an idea. A new idea from another post takes its place. */
+  reject: (body: { account: string; url: string; criterion: string; reason: string }) => call<TodaysPlan>('/plan/reject', 'POST', body),
 };
 
 export const personas = {
@@ -236,6 +271,7 @@ export const teamFeed = {
 };
 
 const xIdOf = (p: Pick<TweetPost, 'xPostId' | 'tweetUrl'>) => p.xPostId || String(p.tweetUrl || '').match(/status\/(\d+)/)?.[1] || '';
+export const chanceOf = (chances: Record<string, ReplyChance> | undefined, p: Pick<TweetPost, 'xPostId' | 'tweetUrl'>): ReplyChance | undefined => chances?.[xIdOf(p)];
 /** Same rule as describePost in backend/engine/work.mjs. */
 export const workKey = (p: Pick<TweetPost, 'xPostId' | 'tweetUrl'>) => (xIdOf(p) ? `x:${xIdOf(p)}` : `url:${String(p.tweetUrl || '').toLowerCase()}`);
 
@@ -342,12 +378,17 @@ export interface EngineInsights {
   totals: { posts: number; labelled: number; viral: number; snapshots: number };
   growthCurve: Array<[number, number]>;
   lastRun: { day: string; at: string; ms: number } | null;
+  /** Did replies to high-scoring posts really do better? `times` is null until there are enough. */
+  replyProof: { top: number; rest: number; needed: number; times: number | null } | null;
+  edits: EditLessons;
+  learningLimits: Record<EngineSettings['learningReads'], number>;
   minSamples: number;
   minPositives: number;
 }
 
 export const learning = {
   insights: () => call<EngineInsights>('/insights'),
+  removeLesson: (rule: string) => call<{ edits: EditLessons }>('/learning/lessons/remove', 'POST', { rule }),
   runNow: () => call<{ summary: string; insights: EngineInsights }>('/learning/run', 'POST'),
 };
 

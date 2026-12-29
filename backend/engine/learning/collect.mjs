@@ -46,21 +46,23 @@ async function refresh(ids, category, note, rootDir) {
 }
 
 /** Re-check posts whose next checkpoint is due. Starred first, then by viral chance. */
-export async function recheckDue(rootDir = process.cwd()) {
+export async function recheckDue(rootDir = process.cwd(), { maxReads = Infinity } = {}) {
   if (!hasToken(rootDir)) return noTokenMessage();
   const db = await getDb(rootDir);
   const due = await db.all(
     `SELECT p.x_post_id, COALESCE(a.starred, 0) AS starred
      FROM engine_posts p LEFT JOIN engine_accounts a ON a.id = p.account_id
-     WHERE p.next_check_at IS NOT NULL AND p.next_check_at <= ?
+     WHERE p.next_check_at IS NOT NULL AND p.next_check_at <= ? AND p.posted_at >= ?
      ORDER BY COALESCE(a.starred, 0) DESC, p.viral_score DESC LIMIT 200`,
-    Date.now()
+    Date.now(),
+    // An early look that is hours late (the reading was paused) teaches nothing about the first hours.
+    new Date(Date.now() - 3 * 3_600_000).toISOString()
   );
   if (due.length === 0) return undefined;
   const starredIds = due.filter((d) => Number(d.starred)).map((d) => d.x_post_id);
   const otherIds = due.filter((d) => !Number(d.starred)).map((d) => d.x_post_id);
-  const sAllowed = await allowance('starred', Math.min(100, starredIds.length), rootDir);
-  const oAllowed = await allowance('recheck', Math.min(100, otherIds.length), rootDir);
+  const sAllowed = await allowance('starred', Math.min(100, starredIds.length, maxReads), rootDir);
+  const oAllowed = await allowance('recheck', Math.min(100, otherIds.length, maxReads - sAllowed), rootDir);
   const s = await refresh(starredIds.slice(0, sAllowed), 'starred', 'early re-check (starred)', rootDir);
   const o = await refresh(otherIds.slice(0, oAllowed), 'recheck', 'early re-check', rootDir);
   const skipped = starredIds.length - sAllowed + (otherIds.length - oAllowed);
@@ -72,7 +74,7 @@ export async function recheckDue(rootDir = process.cwd()) {
 }
 
 /** Final numbers for posts 24–72h old that are not labelled yet (watched posts first). */
-export async function collectOutcomes(rootDir = process.cwd()) {
+export async function collectOutcomes(rootDir = process.cwd(), { maxReads = Infinity } = {}) {
   if (!hasToken(rootDir)) return noTokenMessage();
   const db = await getDb(rootDir);
   const from = new Date(Date.now() - 72 * 3_600_000).toISOString();
@@ -94,7 +96,7 @@ export async function collectOutcomes(rootDir = process.cwd()) {
   let done = 0;
   for (let i = 0; i < rows.length; i += 100) {
     const batch = rows.slice(i, i + 100);
-    const allowed = await allowance('recheck', batch.length, rootDir);
+    const allowed = await allowance('recheck', Math.min(batch.length, maxReads - done), rootDir);
     if (allowed === 0) break;
     done += (await refresh(batch.slice(0, allowed), 'recheck', 'final 24h numbers', rootDir)).returned;
     if (allowed < batch.length) break;

@@ -189,9 +189,16 @@ for (const t of POST_TYPES) FEATURE_LABELS[`type:${t}`] = `Post type: ${t}`;
 
 const log1p = (x) => Math.log1p(Math.max(0, x));
 
+/** Outside news: how hot the hottest story this post is about (2+ of its keywords) is right now. */
+export function newsHeatFor(text, hotStories = []) {
+  let heat = 0;
+  for (const st of hotStories) if (st.heat > heat && keywordHits(text, st.keywords) >= 2) heat = st.heat;
+  return heat;
+}
+
 /**
  * Build the feature vector for `post` as it looked in `snap` (and `prevSnap`, if any).
- * ctx: { account, topicHeat: Map<topic, number>, curve, history, velocityProfile }
+ * ctx: { account, topicHeat: Map<topic, number>, curve, newsHeat, history, velocityProfile }
  */
 export function buildFeatures(post, snap, prevSnap, ctx = {}) {
   const ageMin = Math.max(1, Number(snap.age_min) || 1);
@@ -224,14 +231,6 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
     topicHeat = Math.max(...cats.map((c) => ctx.topicHeat.get(c) ?? 0));
   }
 
-  // Outside news: the hottest story this post is about (2+ of its keywords).
-  let newsHeat = 0;
-  if (ctx.hotStories && ctx.hotStories.length) {
-    for (const st of ctx.hotStories) {
-      if (st.heat > newsHeat && keywordHits(post.text, st.keywords) >= 2) newsHeat = st.heat;
-    }
-  }
-
   const hitRate = account && account.labeled_posts > 0 ? (account.viral_hits + 0.5) / (account.labeled_posts + 5) : 0.1;
 
   const bucket = velocityBucket(Number(snap.age_min));
@@ -257,7 +256,7 @@ export function buildFeatures(post, snap, prevSnap, ctx = {}) {
     hour_cos: Math.cos((2 * Math.PI * hour) / 24),
     weekend: day === 0 || day === 6 ? 1 : 0,
     topic_heat: Math.max(-2, Math.min(2, topicHeat)),
-    news_heat: Math.log1p(newsHeat),
+    news_heat: log1p(Number(ctx.newsHeat) || 0),
     spike_z: Math.max(-4, Math.min(6, spike)),
     hawkes_final: forecast ? log1p(forecast.predictedFinal) : 0,
     hawkes_growth: forecast ? Math.max(0, Math.min(4, Math.log(forecast.growthRatio))) : 0,

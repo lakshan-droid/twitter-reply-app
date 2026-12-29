@@ -3,7 +3,7 @@
 // recalculated. Works in batches so it stays fast on a remote database.
 import { getDb, getState, inList, nowIso, parseJson } from '../db.mjs';
 import { getSettings } from '../settings.mjs';
-import { buildFeatures, DEFAULT_GROWTH_CURVE } from './features.mjs';
+import { buildFeatures, DEFAULT_GROWTH_CURVE, newsHeatFor } from './features.mjs';
 import { heuristicModel, predict } from './model.mjs';
 
 /** Minutes after posting when promising posts get fresh numbers. */
@@ -104,11 +104,12 @@ export async function scorePosts(postIds, rootDir = process.cwd(), ctx = null) {
         const prev = history[history.length - 2];
         if (!snap) continue;
         const account = post.account_id ? context.accounts.get(Number(post.account_id)) : null;
+        const newsHeat = newsHeatFor(post.text, context.hotStories);
         const x = buildFeatures({ ...post, categories: parseJson(post.categories, []) }, snap, prev, {
           account,
           topicHeat: context.topicHeat,
           curve: context.curve,
-          hotStories: context.hotStories,
+          newsHeat,
           history,
           velocityProfile: context.velocityProfile,
         });
@@ -130,11 +131,12 @@ export async function scorePosts(postIds, rootDir = process.cwd(), ctx = null) {
         const key = `${pid}:${Number(snap.age_min).toFixed(2)}`;
         if (!predicted.has(key)) {
           await t.run(
-            'INSERT INTO engine_predictions (post_id, age_min, model, score) VALUES (?, ?, ?, ?)',
+            'INSERT INTO engine_predictions (post_id, age_min, model, score, news_heat) VALUES (?, ?, ?, ?, ?)',
             pid,
             Number(snap.age_min),
             modelId ? `model-${modelId}` : 'heuristic',
-            p
+            p,
+            newsHeat
           );
           predicted.add(key);
         }
