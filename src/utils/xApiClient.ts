@@ -57,7 +57,7 @@ export async function fetchLiveViralPosts(params: {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     credentials: 'include',
-    body: JSON.stringify(params),
+    body: JSON.stringify({ ...params, manualTrigger: true }),
   });
 
   const data = await res.json().catch(() => ({}));

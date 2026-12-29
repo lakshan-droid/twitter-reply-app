@@ -252,9 +252,13 @@ export async function handleXApiRequest(req, res) {
     return true;
   }
 
-  if (url.pathname === '/api/x/viral' && (req.method === 'GET' || req.method === 'POST')) {
+  if (url.pathname === '/api/x/viral' && req.method === 'POST') {
     try {
-      const body = req.method === 'POST' ? await readJsonBody(req) : {};
+      const body = await readJsonBody(req);
+      if (body?.manualTrigger !== true) {
+        sendJson(res, 400, { error: 'X API fetch can only be triggered manually from the frontend.' });
+        return true;
+      }
       const topic = body.topic || url.searchParams.get('topic') || 'All';
       const query = body.query || url.searchParams.get('query') || '';
       const maxResults = body.maxResults || url.searchParams.get('maxResults') || 15;

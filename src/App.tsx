@@ -41,7 +41,6 @@ import {
   getXApiUsage,
   postReplyToX,
   startXOAuth2Flow,
-  verifyRepliesBatchOnX,
   XApiError,
   XApiUsageResponse,
   XAccountStatus,
@@ -573,81 +572,7 @@ export function App() {
     return () => clearTimeout(t);
   }, [toast]);
 
-  // Keep the throttle across effect restarts caused by feed updates.
-  const handoffVerifyRef = React.useRef({ lastAt: 0, running: false });
-  // Replies opened in X are looked for during the first 30 minutes only.
-  useEffect(() => {
-    const openedAt = new Map(posts.filter((p) => p.handoffAt).map((p) => [p.id, new Date(p.handoffAt!).getTime()]));
-    const isRecent = (id: number) => {
-      const age = Date.now() - (openedAt.get(id) || 0);
-      return age >= 0 && age < 30 * 60_000;
-    };
-    const pendingVerify = posts.filter((p) => Boolean(p.intentUrl) && p.status !== 'Replied' && isRecent(p.id));
-    if (pendingVerify.length === 0) return;
-
-    let cancelled = false;
-    const runAutoVerify = async () => {
-      const recent = pendingVerify.filter((p) => isRecent(p.id));
-      if (!recent.length) { clearInterval(interval); return; }
-      const throttle = handoffVerifyRef.current;
-      if (cancelled || throttle.running || Date.now() - throttle.lastAt < 60_000) return;
-      throttle.lastAt = Date.now();
-      throttle.running = true;
-      try {
-        const items = recent.map((p) => {
-          const m = p.tweetUrl.match(/\/status\/(\d+)/);
-          return {
-            id: p.id,
-            inReplyToTweetId: p.xPostId || (m ? m[1] : undefined),
-            expectedText: p.draftText || '',
-            handoffOpenedAt: new Date(openedAt.get(p.id)!).toISOString(),
-          };
-        });
-        // Look on the account each reply was meant to go out from.
-        const byAccount = new Map<string, typeof items>();
-        recent.forEach((p, i) => {
-          const account = p.replyAccount && p.replyAccount !== '@company_official' ? p.replyAccount.replace(/^@/, '') : xAccountStatus?.connectedUsername || '';
-          byAccount.set(account, [...(byAccount.get(account) || []), items[i]]);
-        });
-        const found = await Promise.all([...byAccount].map(([username, list]) => verifyRepliesBatchOnX({ items: list, username: username || undefined }).catch(() => null)));
-        const verifiedMap = new Map(
-          found.flatMap((res) => res?.results || []).filter((r) => r.verified && r.tweetUrl).map((r) => [r.id, r])
-        );
-        if (cancelled || verifiedMap.size === 0) return;
-
-        // The server has saved the result; read it back.
-        await refreshEngine();
-        notify(`Auto-verified ${verifiedMap.size} live ${verifiedMap.size === 1 ? 'reply' : 'replies'} on X!`);
-      } catch {
-        // silent background retry
-      } finally {
-        handoffVerifyRef.current.running = false;
-      }
-    };
-
-    const onFocus = () => {
-      void runAutoVerify();
-    };
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void runAutoVerify();
-      }
-    };
-
-    window.addEventListener('focus', onFocus);
-    document.addEventListener('visibilitychange', onVisibility);
-    const interval = setInterval(() => {
-      void runAutoVerify();
-    }, 60_000);
-    void runAutoVerify();
-
-    return () => {
-      cancelled = true;
-      window.removeEventListener('focus', onFocus);
-      document.removeEventListener('visibilitychange', onVisibility);
-      clearInterval(interval);
-    };
-  }, [posts, refreshEngine, xAccountStatus?.connectedUsername]);
+  // Background auto-verify is disabled so X API credits are only spent on explicit user clicks.
 
   // ⌘K shortcut
   useEffect(() => {
