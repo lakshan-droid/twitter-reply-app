@@ -1,19 +1,19 @@
 import React, { useEffect, useState } from 'react';
-import { AlertTriangle, Send } from 'lucide-react';
-import { ConnectedAccount, OurVersions, Persona, TweetPost } from '../types';
+import { Send } from 'lucide-react';
+import { ConnectedAccount, OurVersions, Persona, Suggestion, TweetPost } from '../types';
 import { ownPost, personas as personaApi, recreate } from '../utils/engineClient';
 import { charsLeft } from '../utils/sites';
 import { errorText } from './FeedParts';
-
-interface Item { angle: string; text: string; first: string; check: string[]; sent?: 'draft' | 'approval' }
+import { ReferenceCard } from './ReferenceCard';
+import { needsMaking, outgoing } from './Concept';
+import { suggestion, SuggestionCard, useKept } from './SuggestionCard';
 
 /** Writes new posts of our own from a post that is doing well, in the voice of one of our accounts. */
-export const RecreatePanel: React.FC<{ post: TweetPost; accounts: ConnectedAccount[]; paused: boolean; onNotify: (message: string) => void; onSaved: () => Promise<void> }> = ({ post, accounts, paused, onNotify, onSaved }) => {
+export const RecreatePanel: React.FC<{ post: Pick<TweetPost, 'text' | 'tweetUrl' | 'handle' | 'authorName'> & { id: number | string }; accounts: ConnectedAccount[]; paused: boolean; onNotify: (message: string) => void; onSaved: () => Promise<void>; /** Handle of the account to start with. */ suggested?: string }> = ({ suggested = '', post, accounts, paused, onNotify, onSaved }) => {
   const [people, setPeople] = useState<Persona[]>([]);
-  const [account, setAccount] = useState('');
+  const [account, setAccount] = useState(suggested);
   const [wish, setWish] = useState('');
-  const [result, setResult] = useState<OurVersions | null>(null);
-  const [items, setItems] = useState<Item[]>([]);
+  const [{ result, items }, setKept] = useKept<{ result: OurVersions | null; items: Suggestion[] }>(`ours:${post.id}`, { result: null, items: [] });
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
 
@@ -24,22 +24,21 @@ export const RecreatePanel: React.FC<{ post: TweetPost; accounts: ConnectedAccou
     setError('');
     try {
       const next = await recreate({ text: post.text, url: post.tweetUrl, account, wish });
-      setResult(next);
-      setItems(next.versions.map((v) => ({ ...v, first: v.text })));
+      setKept({ result: next, items: next.versions.map((v) => suggestion(v.text, v.angle, v.borrowed, v.check, v)) });
     } catch (err) {
       setError(errorText(err));
     } finally {
       setBusy('');
     }
   };
-  const edit = (i: number, patch: Partial<Item>) => setItems((list) => list.map((x, n) => (n === i ? { ...x, ...patch } : x)));
+  const edit = (i: number, update: (item: Suggestion) => Suggestion) => setKept((kept) => ({ ...kept, items: kept.items.map((x, n) => (n === i ? update(x) : x)) }));
   const connected = accounts.find((a) => a.name.toLowerCase() === result?.account.toLowerCase());
   const keep = async (i: number, action: 'save' | 'submit') => {
     if (!result) return;
     setBusy(`${action}${i}`);
     try {
-      await ownPost(action, { text: items[i].text, targets: [{ account: connected?.name || result.account }], from: { url: post.tweetUrl, author: post.handle || post.authorName, draft: items[i].first } });
-      edit(i, { sent: action === 'save' ? 'draft' : 'approval' });
+      await ownPost(action, { text: outgoing(items[i].text, items[i], post.tweetUrl), targets: [{ account: connected?.name || result.account }], from: { url: post.tweetUrl, author: post.handle || post.authorName, draft: items[i].first, borrowed: items[i].borrowed, format: items[i].format, concept: items[i].concept } });
+      edit(i, (x) => ({ ...x, sent: action === 'save' ? 'draft' : 'approval' }));
       onNotify(action === 'save' ? 'Saved to your drafts in New Post' : `Sent for approval, to go out as ${result.account}`);
       await onSaved();
     } catch (err) {
@@ -56,7 +55,7 @@ export const RecreatePanel: React.FC<{ post: TweetPost; accounts: ConnectedAccou
       <form className="rc-form" onSubmit={(e) => { e.preventDefault(); void write(); }}>
         <select aria-label="Account to write for" value={account} onChange={(e) => setAccount(e.target.value)}>
           <option value="">Best account (AI chooses)</option>
-          {people.map((p) => <option key={p.handle} value={p.handle}>{p.name} · @{p.handle}</option>)}
+          {people.map((p) => <option key={p.handle} value={p.handle}>{p.name} · @{p.handle}{p.handle === suggested ? ' (best fit)' : ''}</option>)}
         </select>
         <input maxLength={300} aria-label="Anything it should do" placeholder="Optional: a focus or idea" value={wish} onChange={(e) => setWish(e.target.value)} />
         <button type="submit" className="fx-pill" disabled={Boolean(busy)}>{busy === 'write' ? 'Writing' : result ? 'Write again' : 'Write 3 versions'}</button>
@@ -64,29 +63,23 @@ export const RecreatePanel: React.FC<{ post: TweetPost; accounts: ConnectedAccou
       {error && <p className="np-hint warn" role="alert">{error}</p>}
       {result && (
         <div aria-live="polite">
-          <div className="rc-for"><b>Written for {result.name}</b><span className="fx-meta">{result.account}</span><p>{result.reason}</p><p><b>Why the original works:</b> {result.works}</p></div>
+          <div className="rc-for"><b>Written for {result.name}</b><span className="fx-meta">{result.account}</span><p>{result.reason}</p></div>
+          <ReferenceCard compact reference={result.reference} url={post.tweetUrl} author={post.authorName} works={result.works} />
           {!result.fits && <p className="np-hint warn">This topic does not suit our accounts well. Think twice before posting.</p>}
           {result.already.length > 0 && <p className="np-hint warn">There is already a version of this post for {result.already.join(', ')}. Use a clearly different point, or skip it.</p>}
           {!connected && <p className="np-hint">{result.account} is not connected yet, so these can only be saved as drafts.</p>}
-          {items.map((v, i) => {
-            const left = charsLeft('x', v.text.trim());
-            return (
-              <article key={i} className="rc-item">
-                <strong>{v.angle || `Version ${i + 1}`}</strong>
-                <textarea aria-label={`Version ${i + 1}`} rows={Math.min(9, v.text.split('\n').length + Math.ceil(v.text.length / 60))} value={v.text} disabled={Boolean(v.sent)} onChange={(e) => edit(i, { text: e.target.value })} />
-                {!v.sent && v.check.map((c) => <p key={c} className="np-hint warn"><AlertTriangle size={13} aria-hidden="true" /> {c}</p>)}
-                <div className="np-foot">
-                  <span className={`np-count${left < 0 ? ' over' : ''}`} title="Characters left">{left}</span>
-                  {v.sent ? <span className="fx-meta">{v.sent === 'draft' ? 'Saved to your drafts' : 'Waiting for approval'}</span> : (
-                    <>
-                      <button type="button" className="fx-pill ghost" disabled={Boolean(busy) || !v.text.trim()} onClick={() => void keep(i, 'save')}>Save draft</button>
-                      <button type="button" className="fx-pill" disabled={Boolean(busy) || paused || !connected || !v.text.trim() || left < 0} onClick={() => void keep(i, 'submit')}><Send size={14} /> Send for approval</button>
-                    </>
-                  )}
-                </div>
-              </article>
-            );
-          })}
+          {items.map((v, i) => (
+            <SuggestionCard key={i} item={v} kind="post" title={`Version ${i + 1}`} account={result.account} url={post.tweetUrl} source={post.text} disabled={Boolean(v.sent)}
+              others={items.filter((_, n) => n !== i).map((x) => x.text)} onChange={(update) => edit(i, update)}>
+              {v.sent ? <span className="fx-meta">{v.sent === 'draft' ? 'Saved to your drafts' : 'Waiting for approval'}</span> : (
+                <>
+                  <button type="button" className="fx-pill ghost" disabled={Boolean(busy) || !v.text.trim()} onClick={() => void keep(i, 'save')}>Save draft</button>
+                  <button type="button" className="fx-pill" disabled={Boolean(busy) || paused || !connected || needsMaking(v) || !v.text.trim() || charsLeft('x', outgoing(v.text, v, post.tweetUrl).trim()) < 0} onClick={() => void keep(i, 'submit')}><Send size={14} /> Send for approval</button>
+                </>
+              )}
+              {v.borrowed && <p className="sg-borrowed"><b>What we borrowed:</b> {v.borrowed}</p>}
+            </SuggestionCard>
+          ))}
           <p className="fx-meta">Post one version from one account. Always read it before sending.{!result.checked && ` The persona of ${result.name} is a first draft that nobody has checked yet.`}</p>
         </div>
       )}

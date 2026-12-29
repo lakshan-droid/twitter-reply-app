@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { ImagePlus, Loader2, Pencil, Send, Trash2, Undo2, X } from 'lucide-react';
+import { SavedReference } from './ReferenceCard';
 import { ConnectedAccount, ConnectedSite, OwnPost, PostMedia, PostSource, TeamMember } from '../types';
 import { ownPost, sendOwnPost } from '../utils/engineClient';
 import { charsLeft, FILE_TYPES, siteLabel, siteProblem, uploadFile } from '../utils/sites';
@@ -20,8 +21,6 @@ const targetsOf = (accounts: ConnectedAccount[], sites: ConnectedSite[]): Target
   ...sites.map((s) => ({ key: s.id, platform: s.platform, name: s.name, note: '', accountId: s.id, ready: s.ready })),
 ];
 const keyOf = (p: OwnPost) => p.accountId || `x:${p.account}`;
-
-const Source: React.FC<{ from: PostSource | null | undefined }> = ({ from }) => (from ? <p className="np-hint">Our version of <a href={from.url} target="_blank" rel="noreferrer">a post by {from.author || 'someone else'}</a></p> : null);
 
 const useGrow = (text: string) => {
   const box = useRef<HTMLTextAreaElement>(null);
@@ -92,7 +91,7 @@ export const OwnPostCard: React.FC<CommonProps & { post: OwnPost; paused: boolea
         {post.title && <strong className="np-title">{post.title}</strong>}
         {canApprove ? <textarea ref={box} className="np-edit" aria-label="Post text" value={text} onChange={(e) => setText(e.target.value)} /> : <Body text={post.text} />}
         <MediaRow media={post.media} />
-        <Source from={post.from} />
+        <SavedReference from={post.from} />
         {canApprove && post.platform === 'tiktok' && reason === null && (
           <label className="np-agree"><input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} /> I checked this post and agree to publish it publicly on TikTok.</label>
         )}
@@ -249,7 +248,7 @@ export const NewPostView: React.FC<CommonProps & { own: OwnPost[]; paused: boole
             {p.title && <strong className="np-title">{p.title}</strong>}
             <Body text={p.text} />
             <MediaRow media={p.media} />
-            <Source from={p.from} />
+            <SavedReference from={p.from} />
             <div className="np-foot">
               <span className="fx-meta">{siteLabel(p)}{p.account ? ` · ${p.account}` : ''} · {shortTime(p.at)}</span>
               <button type="button" className="fx-icon" aria-label="Delete this draft" title="Delete" onClick={() => remove(p)}><Trash2 size={15} /></button>

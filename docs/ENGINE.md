@@ -31,6 +31,9 @@ numbers — plus new posts the engine found that the feed should show.
 | `rescore-recent` | 10 min | Re-score recent posts with the latest model, topic heat and news. |
 | `collect-outcomes` | 30 min | Final numbers ~24 h later. |
 | `daily-learning` | daily | Label outcomes, grade predictions, baselines, re-tier accounts, compare patterns, retrain, report. |
+| `learning-reads` | 1 min | Only while the schedule is paused (`X_FETCH_SCHEDULE_ACTIVE` is not `1`) and an Admin switched it on in Engine Insights: the reads learning needs, up to $2 a day, or $6 with new posts from starred accounts (`learning/lean.mjs`). Off by default. |
+| `live-trends` | checks every 5 min, works hourly | Groups the last 24 hours of stored posts and news into topics (`trends.mjs`). No X reads. |
+| `daily-plan` | once a day, from 03:00 UTC | One X search if an Admin allowed it, then post ideas for each account (`plan.mjs`). At most 3 tries. |
 | `draft-replies` | 1 min | Write Claude suggestions for likely-viral and starred posts automatically. |
 
 Only one worker runs at a time (lease in the database); its heartbeat is shown on the API Cost page.
@@ -122,6 +125,95 @@ is not independent validation, and the signal comparison does not guarantee an i
 
 Patterns are compared day over day by topic, hook, format, hour and account size. See Engine Insights
 in the app. Run `node scripts/engine-selftest.mjs` for unit checks and an isolated, offline simulation.
+
+A signal that training has seen fewer than 20 times keeps its starting weight, so it is not switched off by accident.
+The news heat behind a post is stored with each prediction, because it fades within hours and training needs it later.
+
+## Reply chance (`backend/engine/opportunity.mjs`)
+A score from 0 to 100 for how likely our reply is to be seen: the views the post should still get, how many replies it
+already has, how well it fits us, and what our own replies taught us. It makes no X or AI calls. `learnReplyEffects()`
+runs with daily learning and after "Check now". It compares what each reply was expected to get with what it got after
+24 hours, and measures whether replies to posts scored 65 or more did better. Test: `node scripts/opportunity-selftest.mjs`.
+
+## Live trends (`backend/engine/trends.mjs`)
+Reads what is already stored from X, other sites and the news. The AI groups it by meaning; the code does all the counting,
+so "rising" is measured and never guessed. If the AI is missing or fails, posts are grouped by shared words. Replies, post
+ideas, the agent and the Brain all get the trend a post belongs to. Shown on the Trends page.
+
+## Learning from edits (`backend/engine/learning/edits.mjs`)
+Compares each AI draft with what the team really sent. After 5 changed or sent-back drafts, daily learning writes short
+lessons, and the code drops any lesson without two real examples. Every later draft follows them. An Admin can remove a
+lesson in Engine Insights, and it stays away.
+
+## Pictures (`backend/engine/ai/pictures.mjs`)
+Before drafting, the AI looks at the pictures of a post (or the still of a video) once and stores one description.
+At most `pictureDailyLimit` (200) a day. If the model or gateway refuses pictures, drafting goes on without them.
+
+## Daily Recommendations (`backend/engine/plan.mjs`)
+A page of its own. Up to three post ideas per account, built only on "Posts worth recreating" (below), in that account's persona, with the best hours to post. The AI writes up to four per account, and what fails the criteria is rejected. Accounts that are short then get one more try, with the reasons. So one page costs two AI calls to write and up to six cheap ones to check, in one to three minutes.
+Every number the source does not contain is marked to check. Nothing is posted: an idea becomes a draft or goes to approval.
+Switch it off with the `dailyPlan` setting.
+- When to post (`timing.mjs`): every idea gets three hours, decided when it is written. The hours come from our own results, else from when posts in our field go viral, else as soon as possible. The idea with the oldest original gets its time first. Ideas of one account do not share a window, and none is planned after the original is too old (24 hours, or 48 when it is nearly a day old already).
+- Why the original worked is the AI's reading of its words and format. Every number next to it comes from our tables.
+- X search for the brief (`briefReads.mjs`): off until an Admin sets `briefReadsUsd` (0 to 10 dollars a day). The worker then makes one search before it writes the list. It never buys more than that amount, does not try again the same day after an error, and does nothing while the full schedule runs. The "New ideas" button never reads X. This limit is separate from "Learning from X", so both together can cost their sum.
+
+## Rejection criteria (`backend/engine/criteria.mjs`, `ai/review.mjs`)
+The engine and the team reject on the same list.
+- About the post: too old, low impressions, not relevant to us, too risky for us. The engine counts the first two; people can choose all four. A rejected post is not used again for its two days. "Not relevant to us" on the daily page is about that account only.
+- About our text: not original, not our voice, would not get reactions, sounds like AI, wrong or unsafe. The cheaper model scores each from 0 to 10, and under 6 is rejected. Copies, brand rules and length are checked by code.
+- A daily idea that fails is not shown among the ideas. It is listed under "Rejected for this account" with the criterion and why.
+- "Make our version" and "New one" show a weak text with its weak point named, because a person asked for it. A change someone typed is not scored.
+- `POST /api/engine/plan/reject` rejects the post behind an idea and writes one from another post. When none is good enough, the place stays empty.
+- When the check itself fails, ideas are shown without scores. Its AI calls count under `review`, not toward the daily limit.
+
+## One suggestion at a time (`backend/engine/ai/revise.mjs`)
+
+`POST /api/engine/revise` changes, replaces or rejects one reply or post idea. The others stay as they are. Each call uses one AI call of the daily limit. A suggestion without the address of the post it comes from is refused. A rejection must name a criterion. Requests, new drafts and rejections are kept in `engine_feedback`: rejections count from the next draft on, and the nightly lessons learn from all of it.
+
+## References (`backend/engine/reference.mjs`)
+
+The post behind a suggestion, read from our own tables and never from the AI or the browser. It is saved with our post when it is a draft, and stays with it in the Approval Queue and Post History.
+- Went viral: labelled viral by the engine, 100,000 views when that is at least the usual for the account (or half its followers), or 10,000 views and 5 times the usual (or its followers).
+- Rising: 1,000 views and 1.5 times the usual, or half the followers when we do not know the usual. Other sites do not tell views, so there it is 200 points (likes + 2 x comments).
+- Compared with its size: a post on X with the usual views of its account or its followers, a post on another site with the posts we read there in the last 14 days ("top 2%", from 20 posts on; not "times the average", because most posts are read when they are new). Bluesky also tells the author's followers, for free.
+- Everything else says "Not proven yet". News shows how many sources cover the story.
+- Not covered: we do not notice when the original is deleted. An original older than 2 days gets a warning.
+
+## Posts worth recreating (`backend/engine/criteria.mjs`, `finds.mjs`)
+
+`GET /api/engine/finds` lists the posts and stories that pass every rule. It reads nothing from X, and only the fit (below) comes from the AI. Daily Recommendations build on this list only; when it is empty there are no ideas, and the worker looks again every hour.
+- Fresh: 0-6 hours is best, 6-12 preferred, 12-24 accepted. 24-48 only while it speeds up, which takes two readings an hour apart and one from the last 6 hours. Older never.
+- Proven: "Went viral" or "Rising" (see References) with at least 10 likes, no spam. Other sites: 200 points. News: 3 outlets or 5 posts on X.
+- Kinds: small accounts (under 25,000 followers), founders, brands, news, and US politics when it is about crypto, AI or stocks. Founders and brands come from the X profile, so only posts fetched from now on have them.
+- The X fetch keeps a post under 3,000 views when a small account beats its size: 500 views, 10 likes and half its followers, and it passes the spam and bot checks.
+- The topics "Founder posts" and "US politics x crypto, AI, stocks" are fetched only when someone picks them. They are not part of "All", which would cost more.
+
+## How it relates to us (`backend/engine/ai/fit.mjs`)
+
+Every live trend and every post that passed the rules gets a fit from 0 to 10, one line on how it relates to us, the best account, and a kind: about our product, a topic of ours, just for fun, or not for us.
+- Under 6 does not fit: it leaves the list and the daily ideas, and stays readable under "Not relevant to us" on the Trends page. Fun can score high without any link to the product.
+- A higher fit moves a post up: at 10 its rank score is a third higher, at 6 it stays the same.
+- Judged by the cheaper model, once, 8 at a time, and kept for 3 days. The worker does it after each hourly look for trends; the Update and "Check how they fit us" buttons and writing ideas do it too. Calls count under `fit`, not toward the daily limit.
+- What the team rejects as "Not relevant to us" is shown to the AI for the next ones. Changing a persona starts all fits over.
+- What has no fit yet (the AI did not answer) stays in the list without one.
+
+## Style, formats and the content mix (`backend/engine/style.mjs`)
+
+- Formats: one-liner, static picture, short video, quote post, trend hijack, founder post. A picture or video is a written concept plus a caption: someone makes it, and until pictures can go to X from here the post is saved as a draft and posted by hand. A quote post gets the link of the original at its end, and only posts on X can be quoted. A format that cannot work becomes a one-liner.
+- The company account has its own character (`COMPANY_STYLE`) on top of its persona. The writer and the check both read it. The other accounts are not touched by it.
+- Its mix, in shares of a hundred: weird humour 25, friendly argument 20, roasting ourselves 15, trending video 15, product in the background 15, strong opinion 5, the product 5. The last 40 daily ideas are counted (`mix:shown`), and the next list asks for the kinds it is most behind on.
+- Religion and politics always give a warning to the person who approves, also when only the original is about them. Warnings do not reject anything.
+- The check (`ai/review.mjs`) scores on a described scale: below 6 only for a problem that shows in the words. When its text changes, try it on a handful of good and bad drafts first, because a small change can reject everything.
+- Fun material: Bluesky's own list of trends every 20 minutes (free, politics left out), each shown by its strongest post, and a Google News search for memes and viral videos. Each account gets up to five sources that suit it best before the rest is filled up.
+- The three personas in the code are first drafts. A persona an Admin saved is never overwritten, so new drafts only show where nobody saved one.
+
+## Two prediction methods (`backend/engine/learning/trees.mjs`)
+Daily learning trains simple weights and, from 600 results with 60 viral ones, decision trees as well. The trees are used
+only when they rank posts better on data neither has seen (by 0.01 or more). Engine Insights shows both marks.
+
+## Tests
+`npm test` runs every offline test on SQLite. With `TEST_PG_ADMIN_URL` (a local test server, never the real database) it
+also runs them on Postgres. GitHub does both on every pull request and every push to main (`.github/workflows/tests.yml`).
 
 ## Agent access through MCP
 

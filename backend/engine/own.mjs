@@ -6,6 +6,8 @@
 import crypto from 'node:crypto';
 import { recordActivity } from './activity.mjs';
 import { getDb, parseJson } from './db.mjs';
+import { referenceFor } from './reference.mjs';
+import { FORMATS } from './style.mjs';
 import { createSitePost, findSite, readSitePost, siteProblem, SITES } from './zernio.mjs';
 
 const POSTING_MS = 90_000;
@@ -47,7 +49,9 @@ function readExtra(body) {
   if (media.some((m) => !/^https:\/\/[^\s"'<>]+$/.test(m.url))) throw fail(400, 'One of the files could not be read. Add it again.');
   // The post this is our own version of, and what the AI first wrote, so the engine can compare later.
   const url = String(body.from?.url || '');
-  const from = /^https?:\/\/[^\s"'<>]{1,500}$/i.test(url) ? { url, author: String(body.from.author || '').slice(0, 80), draft: String(body.from.draft || '').slice(0, 600) } : null;
+  const from = /^https?:\/\/[^\s"'<>]{1,500}$/i.test(url) ? { url, author: String(body.from.author || '').slice(0, 80), draft: String(body.from.draft || '').slice(0, 600),
+    // idea: the idea in today's plan it started from, when the draft was replaced on the way.
+    ...(body.from.borrowed ? { borrowed: String(body.from.borrowed).slice(0, 160) } : {}), ...(Object.hasOwn(FORMATS, String(body.from.format)) ? { format: body.from.format } : {}), ...(body.from.concept ? { concept: String(body.from.concept).slice(0, 900) } : {}), ...(body.from.idea ? { idea: String(body.from.idea).slice(0, 600) } : {}) } : null;
   return { media, title: String(body.title || '').trim().slice(0, 100), ...(from ? { from } : {}) };
 }
 /** The accounts chosen for this post, as they are really connected. */
@@ -107,6 +111,9 @@ export async function ownAction(user, body, { ip = '', rootDir = process.cwd(), 
     if (!text && !extra.media.length) throw fail(400, 'Write the post first.');
     if (text.length > 10_000) throw fail(400, 'This is too long.');
     const targets = await readTargets(body, rootDir);
+    // The proof is read here, never taken from the browser.
+    const ref = extra.from && await referenceFor(extra.from.url, rootDir);
+    if (ref) extra.from.ref = ref;
     if (submit) for (const t of targets) { const why = problem(t.platform, text, extra); if (why) throw fail(400, why); }
     const status = submit ? 'pending' : 'draft';
     const record = (t) => (submit ? { action: 'submitted', detail: { text, account: t.account } } : null);

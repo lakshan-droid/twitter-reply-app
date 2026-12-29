@@ -7,9 +7,11 @@
 // Claude's reply suggestions, starred/watchlist info and fresh numbers.
 import { cleanMedia } from '../media.mjs';
 import { getDb, inList, nowIso, parseJson } from './db.mjs';
+import { beatsItsSize } from './criteria.mjs';
 import { formatTimeAgo, formatTimestampLabel, classifyCategories } from '../xApi.mjs';
 import { contentFeatures } from './learning/features.mjs';
 import { heyOpenRelevance, heyOpenThemesFor } from '../heyopen.mjs';
+import { replyChance, replyContext } from './opportunity.mjs';
 import { scorePosts } from './learning/scoring.mjs';
 import { accountsByHandle } from './watchlists.mjs';
 
@@ -52,6 +54,7 @@ function overlayFields(r) {
     watchlistName: r.watchlist_name || null,
     // Left out when unknown, so it never hides pictures the app already has.
     ...(r.media ? { media: parseJson(r.media, []) } : {}),
+    ...(r.media_about ? { mediaAbout: r.media_about } : {}),
     aiSuggestions: parseJson(r.ai_suggestions, []),
     aiStyles: parseJson(r.ai_styles, []),
     aiGeneratedAt: r.ai_generated_at || null,
@@ -105,7 +108,7 @@ export function toTweetPost(r) {
 }
 
 const POST_SELECT = `
-  SELECT p.*, a.starred AS account_starred, w.name AS watchlist_name
+  SELECT p.*, a.starred AS account_starred, a.median_views AS account_median_views, w.name AS watchlist_name
   FROM engine_posts p
   LEFT JOIN engine_accounts a ON a.id = p.account_id
   LEFT JOIN engine_watchlists w ON w.id = a.watchlist_id`;
@@ -130,16 +133,21 @@ export async function listOverlay({ hours = 48, threshold = 0.3 } = {}, rootDir 
   const since = new Date(Date.now() - hours * 3_600_000).toISOString();
   const rows = await db.all(`${POST_SELECT} WHERE p.posted_at >= ? ORDER BY p.posted_at DESC LIMIT 600`, since);
   const overlay = {};
+  // Kept apart from the posts: it changes by the minute, and the app saves posts whenever they change.
+  const replyChances = {};
+  const context = await replyContext(rootDir);
   const newPosts = [];
   for (const r of rows) {
     overlay[r.x_post_id] = overlayFields(r);
+    const chance = replyChance(r, context);
+    if (chance) replyChances[r.x_post_id] = chance;
     const worthShowing =
-      r.account_id || (r.viral_score ?? 0) >= threshold || Number(r.views) >= 3000 || parseJson(r.ai_suggestions, []).length > 0 ||
+      r.account_id || (r.viral_score ?? 0) >= threshold || Number(r.views) >= 3000 || beatsItsSize({ views: Number(r.views), likes: Number(r.likes), followers: Number(r.author_followers) }) || parseJson(r.ai_suggestions, []).length > 0 ||
       // On-theme Hey Open posts with early traction: worth seeing before they reach 3K views.
       ((Number(r.likes) >= 10 || Number(r.views) >= 1000) && heyOpenThemesFor(r.text, r.author_handle).length > 0);
     if (worthShowing && newPosts.length < 200) newPosts.push(toTweetPost(r));
   }
-  return { overlay, newPosts };
+  return { overlay, newPosts, replyChances };
 }
 
 /**
@@ -173,7 +181,7 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
       if (postId) {
         await t.run(
           `UPDATE engine_posts SET likes = ?, reposts = ?, replies = ?, views = ?, quotes = ?, bookmarks = ?, metrics_at = ?,
-             account_id = COALESCE(account_id, ?), author_followers = COALESCE(?, author_followers), media = COALESCE(?, media), updated_at = ?
+             account_id = COALESCE(account_id, ?), author_followers = COALESCE(?, author_followers), author_kind = COALESCE(?, author_kind), media = COALESCE(?, media), updated_at = ?
            WHERE id = ?`,
           m.likes || 0,
           m.reposts || 0,
@@ -184,6 +192,7 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
           now,
           account?.id ?? null,
           m.authorFollowers ?? null,
+          m.authorKind || null,
           pictures.length ? JSON.stringify(pictures) : null,
           now,
           postId
@@ -196,8 +205,8 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
         const row = await t.get(
           `INSERT INTO engine_posts (x_post_id, account_id, author_handle, author_name, author_followers, text, tweet_url, source,
              priority, categories, posted_at, likes, reposts, replies, views, quotes, bookmarks, metrics_at, why,
-             format, hook, text_len, has_link, hashtags, cashtags, media)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             format, hook, text_len, has_link, hashtags, cashtags, media, author_kind)
+           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT (x_post_id) DO UPDATE SET metrics_at = excluded.metrics_at
            RETURNING id`,
           String(m.xPostId),
@@ -225,7 +234,8 @@ export async function upsertFetchedPosts(mapped, rootDir = process.cwd()) {
           cf.hasLink,
           cf.hashtags,
           cf.cashtags,
-          pictures.length ? JSON.stringify(pictures) : null
+          pictures.length ? JSON.stringify(pictures) : null,
+          m.authorKind || null
         );
         postId = Number(row.id);
         known.set(String(m.xPostId), postId);

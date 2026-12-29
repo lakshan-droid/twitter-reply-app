@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Bot, ChevronDown, Compass, LayoutGrid, PanelLeftClose, PanelLeftOpen, PenSquare, Settings, UsersRound } from 'lucide-react';
+import { Bot, CalendarCheck, ChevronDown, Compass, LayoutGrid, PanelLeftClose, PanelLeftOpen, PenSquare, Settings, UsersRound } from 'lucide-react';
 import { NavPage, TeamMember } from '../types';
 
 interface NavItem { id: NavPage; label: string; badge?: number }
@@ -28,10 +28,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const isAdmin = actor.role === 'Admin';
   const groups: NavGroup[] = [
     { label: 'Overview', icon: <LayoutGrid size={17} />, items: [{ id: 'Overview', label: 'Overview' }] },
+    { label: 'Daily Recommendations', icon: <CalendarCheck size={17} />, items: [{ id: 'Daily Recommendations', label: 'Daily Recommendations' }] },
     { label: 'Discover', icon: <Compass size={17} />, items: [
       { id: 'Feed', label: 'Ranked Feed' },
       { id: 'World Feed', label: 'World Feed' },
-      { id: 'Regional Trends', label: 'Regional Trends' },
+      { id: 'Regional Trends', label: 'Trends' },
       { id: 'News Signals', label: 'News Signals' },
       { id: 'Watchlist', label: 'Watchlist & Stars' },
     ] },

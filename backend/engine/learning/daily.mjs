@@ -13,10 +13,14 @@ import { getDb, getState, inList, nowIso, parseJson, setState, utcDay } from '..
 import { writeAudit } from '../audit.mjs';
 import { getSettings } from '../settings.mjs';
 import { buildFeatures, DEFAULT_GROWTH_CURVE, engagement, FEATURE_NAMES, followerTier, hourBucket } from './features.mjs';
-import { evaluate, heuristicModel, MIN_POSITIVES, MIN_SAMPLES, predict, trainLogistic } from './model.mjs';
+import { evaluate, heuristicModel, keepUntested, MIN_POSITIVES, MIN_SAMPLES, predict, trainLogistic } from './model.mjs';
 import { loadContext, rescoreRecent, resetModelCache } from './scoring.mjs';
+import { MIN_TREE_POSITIVES, MIN_TREE_SAMPLES, trainTrees } from './trees.mjs';
 import { baselineFor, baselineIndex, updateEmpiricalBaselines, velocityProfiles } from './baselines.mjs';
 import { fitIsotonic } from './calibration.mjs';
+import { learnReplyEffects } from '../opportunity.mjs';
+import { editLessons, learnFromEdits } from './edits.mjs';
+import { LEARNING_READS_USD } from './lean.mjs';
 
 const DAY_MS = 86_400_000;
 /** A post's numbers are treated as final once a snapshot is at least this old. */
@@ -395,6 +399,14 @@ async function buildTrainingSet(db, ctx, days = 45) {
   const posts = historyPosts.filter((p) => p.posted_at >= since);
   const snaps = await snapshotsFor(db, historyPosts.map((p) => Number(p.id)), FINAL_AGE_MIN - 1);
   const allSnaps = historyPosts.flatMap((p) => (snaps.get(Number(p.id)) || []).map((s) => ({ ...s, account_id: p.account_id })));
+  // The news heat written down when each look was scored. Looks from before that was kept count as "no news".
+  const heatAt = new Map();
+  for (let i = 0; i < posts.length; i += 300) {
+    const { sql, params } = inList(posts.slice(i, i + 300).map((p) => Number(p.id)));
+    for (const r of await db.all(`SELECT post_id, age_min, news_heat FROM engine_predictions WHERE news_heat > 0 AND post_id IN (${sql})`, ...params)) {
+      heatAt.set(`${Number(r.post_id)}:${Number(r.age_min).toFixed(2)}`, Number(r.news_heat));
+    }
+  }
   const daysContext = new Map();
   const samples = [];
   for (const post of posts) {
@@ -433,6 +445,7 @@ async function buildTrainingSet(db, ctx, days = 45) {
           account,
           curve: historical.curve,
           topicHeat: historical.topicHeat,
+          newsHeat: heatAt.get(`${Number(post.id)}:${Number(snap.age_min).toFixed(2)}`),
           history: picked.filter((s) => Number(s.age_min) <= Number(snap.age_min)),
           velocityProfile: historical.globalProfile,
         }),
@@ -459,6 +472,9 @@ function validationMetrics(model, samples, threshold) {
     earlyCatchRate: viral.size ? Number((early.size / viral.size).toFixed(3)) : null };
 }
 
+/** How much better (ranking accuracy) the stronger model has to be. */
+const TREE_MARGIN = 0.01;
+
 export async function retrain(rootDir = process.cwd()) {
   const db = await getDb(rootDir);
   const ctx = await loadContext(rootDir);
@@ -481,15 +497,26 @@ export async function retrain(rootDir = process.cwd()) {
   // Never train on one look at a post and validate on a later look at that post.
   while (cut > 0 && sorted[cut - 1].t === sorted[cut].t) cut -= 1;
   if (!cut) return { trained: false, reason: 'Need posts from different times for validation.', samples: samples.length, positives };
-  const candidate = trainLogistic(sorted.slice(0, cut));
+  const early = sorted.slice(0, cut);
   const valid = sorted.slice(cut);
-  const candMetrics = validationMetrics(candidate, valid, threshold);
+  const simple = keepUntested(trainLogistic(early), early);
+  const simpleMetrics = validationMetrics(simple, valid, threshold);
+  let candidate = simple;
+  let candMetrics = simpleMetrics;
+  // The stronger model takes over only when it is clearly better on posts neither has seen.
+  let trees = null;
+  if (early.length >= MIN_TREE_SAMPLES && early.filter((s) => s.y === 1).length >= MIN_TREE_POSITIVES) {
+    const strong = keepUntested(trainTrees(early), early);
+    trees = validationMetrics(strong, valid, threshold);
+    if (trees.auc !== null && simpleMetrics.auc !== null && trees.auc >= simpleMetrics.auc + TREE_MARGIN) { candidate = strong; candMetrics = trees; }
+  }
+  const compared = { simple: simpleMetrics.auc, trees: trees?.auc ?? null, needed: { samples: MIN_TREE_SAMPLES, viral: MIN_TREE_POSITIVES } };
   const currMetrics = validationMetrics(current, valid, threshold);
   const newSignals = new Set(['spike_z', 'hawkes_final', 'hawkes_growth', 'hawkes_super']);
   const without = sorted.map((s) => ({ ...s, x: s.x.map((v, i) => newSignals.has(FEATURE_NAMES[i]) ? 0 : v) }));
   const ablated = trainLogistic(without.slice(0, cut));
   // Compare before fitting calibration on this slice, so labels cannot improve its ranking.
-  const ablation = { withNew: candMetrics, withoutNew: validationMetrics(ablated, without.slice(cut), threshold) };
+  const ablation = { withNew: simpleMetrics, withoutNew: validationMetrics(ablated, without.slice(cut), threshold) };
   // Same comparison for post types, once some posts have one.
   const isType = FEATURE_NAMES.map((n) => n.startsWith('type:'));
   if (sorted.some((s) => s.x.some((v, i) => isType[i] && v))) {
@@ -499,24 +526,24 @@ export async function retrain(rootDir = process.cwd()) {
   if (valid.filter((s) => s.y === 1).length >= 10) candidate.calibration = fitIsotonic(scoreWith(candidate, valid));
   const better = candMetrics.auc !== null && (currMetrics.auc === null || candMetrics.auc >= currMetrics.auc - 0.005);
   if (!better) {
-    return { trained: false, reason: 'New model did not beat the current one on the newest data; kept the current model.', candidate: candMetrics, current: currMetrics, ablation, samples: samples.length, positives };
+    return { trained: false, reason: 'New model did not beat the current one on the newest data; kept the current model.', candidate: candMetrics, current: currMetrics, compared, ablation, samples: samples.length, positives };
   }
-  const finalModel = trainLogistic(sorted);
+  const finalModel = keepUntested(candidate.kind === 'trees' ? trainTrees(sorted, { rounds: candidate.rounds }) : trainLogistic(sorted), sorted);
   if (candidate.calibration) finalModel.calibration = candidate.calibration;
   const modelId = await db.tx(async (t) => {
     await t.run('UPDATE engine_models SET active = 0');
     const row = await t.get(
       'INSERT INTO engine_models (kind, n_samples, n_positive, params, metrics, active) VALUES (?, ?, ?, ?, ?, 1) RETURNING id',
-      'logistic',
+      finalModel.kind,
       samples.length,
       positives,
       JSON.stringify(finalModel),
-      JSON.stringify({ validation: candMetrics, previous: currMetrics, ablation })
+      JSON.stringify({ validation: candMetrics, previous: currMetrics, compared, ablation })
     );
     return Number(row.id);
   });
   resetModelCache();
-  return { trained: true, modelId, validation: candMetrics, previous: currMetrics, ablation, samples: samples.length, positives };
+  return { trained: true, modelId, validation: candMetrics, previous: currMetrics, compared, ablation, samples: samples.length, positives };
 }
 
 // ---------------------------------------------------------------- 2. grading
@@ -605,6 +632,9 @@ export async function runDailyLearning({ force = false, actor = null } = {}, roo
   const curve = await learnGrowthCurve(rootDir);
   const patterns = await comparePatterns(rootDir);
   const training = await retrain(rootDir);
+  await learnReplyEffects(rootDir);
+  // Uses the AI, so a gateway problem must not stop the rest of the day's learning.
+  await learnFromEdits(rootDir).catch((err) => console.warn('[learning] edits:', err?.message || err));
   const rescored = (await rescoreRecent(6, rootDir)).length;
 
   const since = new Date(Date.now() - DAY_MS).toISOString();
@@ -669,6 +699,9 @@ export async function getInsights(rootDir = process.cwd()) {
     growthCurve: (await getState(db, 'learning:growthCurve', null)) || DEFAULT_GROWTH_CURVE,
     topicHeat: await getState(db, 'learning:topicHeat', {}),
     lastRun: await getState(db, 'learning:lastRun', null),
+    replyProof: (await getState(db, 'learning:replyEffects', null))?.proof ?? null,
+    edits: await editLessons(rootDir),
+    learningLimits: LEARNING_READS_USD,
     minSamples: MIN_SAMPLES,
     minPositives: MIN_POSITIVES,
   };

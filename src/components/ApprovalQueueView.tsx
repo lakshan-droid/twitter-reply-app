@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { PostMedia } from './PostMedia';
+import { ReferenceFor } from './ReferenceCard';
 import { CheckCircle2, ExternalLink, Send, XCircle } from 'lucide-react';
 import { platformInfo } from './FeedParts';
 import { isOnX } from '../utils/engineClient';
@@ -80,7 +81,8 @@ export const ApprovalQueueView: React.FC<ApprovalQueueViewProps> = ({
                   {post.text}
                 </p>
                 <PostMedia post={post} preview />
-                <div style={{ fontSize: 12, color: 'var(--muted)' }}>
+                <ReferenceFor url={post.tweetUrl} />
+                <div style={{ marginTop: 8, fontSize: 12, color: 'var(--muted)' }}>
                   Drafted by <strong>{author?.name}</strong> ({author?.roleTitle})
                 </div>
               </div>

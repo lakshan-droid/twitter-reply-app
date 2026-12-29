@@ -17,8 +17,19 @@ process.chdir(root);
 
 const asked = [];
 let answer;
+/** Scores for the check of drafts: one entry per draft, or null when the check fails. */
+let review = null;
+const reviewed = [];
+const fine = { originality: 8, personality: 8, engagement: 8, human: 8, safe: 9, why: 'Nothing big.' };
 globalThis.fetch = async (url, options) => {
-  asked.push(JSON.parse(options.body));
+  const body = JSON.parse(options.body);
+  if (body.response_format.json_schema.schema.properties.reviews) {
+    reviewed.push(body);
+    if (!review) return new Response('{}', { status: 500 });
+    const drafts = JSON.parse(body.messages[1].content);
+    return new Response(JSON.stringify({ model: 'test', usage: {}, choices: [{ message: { content: JSON.stringify({ reviews: drafts.map((d) => ({ index: d.index, ...fine, ...review(d) })) }) } }] }), { status: 200 });
+  }
+  asked.push(body);
   return new Response(JSON.stringify({ model: 'test', usage: { prompt_tokens: 10, completion_tokens: 5 }, choices: [{ message: { content: JSON.stringify(answer) } }] }), { status: 200 });
 };
 
@@ -70,6 +81,14 @@ try {
   assert.ok(brand.versions.some((v) => v.text === 'Ask HeyOpen for a poem about your cat.'), JSON.stringify(brand.versions));
   assert.ok(!asked.at(-1).messages[0].content.includes('@ElangovanKamesh'), 'Only the chosen persona');
 
+  // every version is checked on our writing criteria; a weak one stays, with its weak point named
+  review = (d) => (d.untrusted_draft === good[1] ? { engagement: 5, why: 'Nobody would answer.' } : {});
+  answer = make(good);
+  const weak = await call('arun', 'POST', '/api/engine/recreate', source);
+  assert.deepEqual(weak.versions.map((v) => v.check.length), [0, 0, 1], 'The weak one comes last');
+  assert.match(weak.versions[2].check[0], /Weak on "Would not get reactions": Nobody would answer\./);
+  review = null;
+
   // copies are thrown away; numbers nobody gave, brand rules and length are pointed out, clean ones first
   answer = make([`${source.text} Wild.`, 'About 73% of people use Venice daily.', good[2]]);
   const risky = await call('arun', 'POST', '/api/engine/recreate', source);
@@ -79,6 +98,10 @@ try {
   assert.match((await call('arun', 'POST', '/api/engine/recreate', source)).versions.at(-1).check.join(' '), /Too long/);
   answer = make([source.text, source.text, source.text]);
   assert.equal((await call('arun', 'POST', '/api/engine/recreate', source)).status, 502);
+  // When the AI would stay out of something, people see why.
+  answer = make([], { fits: false, reason: 'This is a party fight.' });
+  const skip = await call('arun', 'POST', '/api/engine/recreate', source);
+  assert.deepEqual([skip.status, /would skip this one: This is a party fight/.test(skip.error)], [422, true]);
 
   // what is already waiting for another account is known; a private draft of someone else is not
   const from = { url: source.url, author: '@someone', draft: good[0] };

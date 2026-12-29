@@ -203,7 +203,7 @@ export function heyOpenEngagementOk(post) {
 
 // ---- Reply guardrails -------------------------------------------------------
 
-const ABOUT = `About Hey Open: an AI model-routing platform, live at heyopen.ai. It changes how people access AI, beyond the prompt era. Themes: private AI and uncensored AI. Standout feature: unified memory across models, so your context follows you when you switch models. Built for solopreneurs and non-experts: simple tools, pay per use, crypto payments supported.`;
+export const ABOUT = `About Hey Open: an AI model-routing platform, live at heyopen.ai. It changes how people access AI, beyond the prompt era. Themes: private AI and uncensored AI. Standout feature: unified memory across models, so your context follows you when you switch models. Built for solopreneurs and non-experts: simple tools, pay per use, crypto payments supported.`;
 const HARD_RULES = `- Privacy is a layered choice. Never claim zero data retention, and never claim TEEs or secure enclaves everywhere.
 - Never frame Hey Open as a Venice clone or as a developer tooling company.
 - Never name or compare against competitors (Venice, Genspark, ChatOn, Nova, Parrot AI, AI Genie, OpenRouter), even when replying to them.

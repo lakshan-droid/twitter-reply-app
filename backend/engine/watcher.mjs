@@ -85,7 +85,7 @@ function startTimeFor(group, now) {
   return Math.max(Math.min(...times), now - MAX_LOOKBACK_MS);
 }
 
-async function pollGroup(group, tier, token, rootDir) {
+async function pollGroup(group, tier, token, rootDir, maxReads) {
   const category = TIER_BUDGET[tier];
   const now = Date.now();
   const startTime = startTimeFor(group, now);
@@ -97,7 +97,7 @@ async function pollGroup(group, tier, token, rootDir) {
   const users = [];
 
   do {
-    const allowed = await allowance(category, 100, rootDir);
+    const allowed = await allowance(category, Math.min(100, maxReads - reads), rootDir);
     if (allowed < 10) {
       if (pages === 0) return { skipped: 'budget', reads: 0, posts: 0 };
       break;
@@ -174,9 +174,10 @@ async function pollGroup(group, tier, token, rootDir) {
 }
 
 /**
- * One watcher pass. Returns a short log line, or undefined when there was nothing to do.
+ * One watcher pass, over every account that is due or only the starred ones. Returns a short log line, or undefined when there was nothing to do.
  */
-export async function pollDueAccounts(rootDir = process.cwd()) {
+export async function pollDueAccounts(rootDir = process.cwd(), { starredOnly = false, maxReads = Infinity } = {}) {
+  if (maxReads < 10) return undefined; // the smallest search X allows
   const token = cleanEnvToken(loadEnvFile(rootDir).X_API_BEARER_TOKEN);
   if (!token) {
     if (warnedNoToken) return undefined;
@@ -189,7 +190,7 @@ export async function pollDueAccounts(rootDir = process.cwd()) {
   const backoff = await getState(db, 'watcher:backoffUntil', 0);
   if (backoff > Date.now()) return undefined;
 
-  const due = await dueAccounts(rootDir);
+  const due = (await dueAccounts(rootDir)).filter((a) => !starredOnly || a.tierNow === 'S');
   if (due.length === 0) return undefined;
 
   const summary = { groups: 0, reads: 0, posts: 0, alerts: 0, skipped: 0, errors: [] };
@@ -197,7 +198,7 @@ export async function pollDueAccounts(rootDir = process.cwd()) {
     const inTier = due.filter((a) => a.tierNow === tier);
     for (const group of buildGroups(inTier)) {
       try {
-        const r = await pollGroup(group, tier, token, rootDir);
+        const r = await pollGroup(group, tier, token, rootDir, maxReads - summary.reads);
         if (r.skipped) {
           summary.skipped += group.length;
           continue;

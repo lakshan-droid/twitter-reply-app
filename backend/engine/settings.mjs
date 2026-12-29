@@ -18,6 +18,8 @@ export const DEFAULT_SETTINGS = {
   // ---- Learning engine ----
   // A post is flagged "likely viral" when its predicted chance reaches this (0..1).
   viralThreshold: 0.5,
+  // X reads for learning while the full schedule is paused: 'off', 'follow' or 'starred' (learning/lean.mjs).
+  learningReads: 'off',
 
   // ---- Claude reply suggestions ----
   aiAutoDraft: true,
@@ -37,6 +39,12 @@ export const DEFAULT_SETTINGS = {
   brainDailyBudgetUsd: 3,
   // Post-label calls per UTC day (up to 20 posts each, judge model).
   postTypeDailyLimit: 300,
+  // Posts whose pictures the AI may look at per UTC day (judge model).
+  pictureDailyLimit: 200,
+  // Write a plan with post ideas for every account each morning.
+  dailyPlan: true,
+  // Most to spend on X each day to feed that plan, in USD, while the full schedule is paused. 0 = never (briefReads.mjs).
+  briefReadsUsd: 0,
   // ---- World Feed (backend/engine/world.mjs) ----
   redditEnabled: true,
   // Most to spend per UTC day on Reddit reads, after the free ones. 0 = free reads only.
@@ -92,13 +100,15 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
     if (!(key in DEFAULT_SETTINGS)) continue;
     switch (key) {
       case 'aiAutoDraft':
+      case 'dailyPlan':
       case 'redditEnabled':
       case 'agentEnabled':
         clean[key] = Boolean(raw);
         break;
       case 'agentTriageDailyLimit':
       case 'agentDeepDailyLimit':
-      case 'postTypeDailyLimit': {
+      case 'postTypeDailyLimit':
+      case 'pictureDailyLimit': {
         const v = clampInt(raw, 0, 10_000);
         if (v !== null) clean[key] = v;
         break;
@@ -106,6 +116,12 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
       case 'agentAlertMinPriority': {
         const v = clampInt(raw, 1, 3);
         if (v !== null) clean[key] = v;
+        break;
+      }
+      case 'briefReadsUsd': {
+        const v = Number(raw);
+        if (raw === null || raw === '' || !Number.isFinite(v) || v < 0 || v > 10) throw httpError(400, 'Choose an amount from $0 to $10 a day.');
+        clean[key] = Number(v.toFixed(2));
         break;
       }
       case 'redditDailyBudgetUsd': {
@@ -159,6 +175,10 @@ export async function updateSettings(patch, rootDir = process.cwd()) {
         if (Number.isFinite(v) && v >= 0.05 && v <= 0.95) clean[key] = Number(v.toFixed(2));
         break;
       }
+      case 'learningReads':
+        if (!['off', 'follow', 'starred'].includes(raw)) throw httpError(400, 'Choose off, follow or starred.');
+        clean[key] = raw;
+        break;
       case 'brandVoice':
         if (typeof raw === 'string') clean[key] = raw.slice(0, 4000);
         break;

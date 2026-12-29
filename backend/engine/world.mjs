@@ -7,6 +7,8 @@
 import { heyOpenThemesFor } from '../heyopen.mjs';
 import { loadEnvFile } from '../xApi.mjs';
 import { getDb, getState, parseJson } from './db.mjs';
+import { topicWarnings } from './criteria.mjs';
+import { tokenize } from './news/text.mjs';
 import { googleNewsUrl, parseFeed, politeFetch, stripTags } from './news/fetchers.mjs';
 import { getSettings } from './settings.mjs';
 import { describePost, toWork } from './work.mjs';
@@ -90,13 +92,51 @@ async function readHackerNews() {
   }));
 }
 
+/** How many followers the authors have (free), so a post can be judged for its size. Without an answer the posts still count. */
+async function withFollowers(items) {
+  const actors = [...new Set(items.map((i) => i.guid.split('/')[2]).filter((d) => /^did:[\w:.%-]+$/.test(d || '')))].slice(0, 25);
+  if (!actors.length) return items;
+  try {
+    const { profiles = [] } = await json(`https://api.bsky.app/xrpc/app.bsky.actor.getProfiles?${actors.map((a) => `actors=${encodeURIComponent(a)}`).join('&')}`);
+    const by = new Map(profiles.map((p) => [p.did, p.followersCount]));
+    return items.map((i) => ({ ...i, followers: by.get(i.guid.split('/')[2]) }));
+  } catch {
+    return items;
+  }
+}
+
 async function readBluesky(keyword, { now }) {
   const since = encodeURIComponent(new Date(now - 24 * HOUR).toISOString());
   const data = await json(`https://api.bsky.app/xrpc/app.bsky.feed.searchPosts?q=${encodeURIComponent(keyword)}&sort=top&lang=en&limit=25&since=${since}`);
-  return (data.posts || []).filter((p) => !(p.labels || []).length && !p.record?.reply).map((p) => ({
+  return withFollowers((data.posts || []).filter((p) => !(p.labels || []).length && !p.record?.reply).map((p) => ({
     platform: 'bluesky', guid: p.uri, title: p.record?.text || '', body: '', url: `https://bsky.app/profile/${p.author?.handle}/post/${String(p.uri).split('/').pop()}`,
     author: p.author?.displayName || p.author?.handle || '', community: `@${p.author?.handle || ''}`, likes: p.likeCount, comments: p.replyCount, at: iso(p.record?.createdAt),
+  })));
+}
+
+/** What Bluesky is busy with, without politics: films, games, sport, running jokes. Each one is shown by its strongest post. */
+async function readBlueskyTrends(_arg, { rootDir }) {
+  const db = await getDb(rootDir);
+  const { trends = [] } = await json('https://api.bsky.app/xrpc/app.bsky.unspecced.getTrends?limit=25');
+  const wanted = trends.filter((t) => t.category && !['politics', 'other'].includes(t.category) && /^\/profile\/did:[\w:.]+\/feed\/[\w-]+$/.test(t.link || '') && !topicWarnings(`${t.displayName} ${t.description}`).length).slice(0, 12);
+  const found = await Promise.allSettled(wanted.map(async (t) => {
+    const [, , did, , id] = t.link.split('/');
+    const { feed = [] } = await json(`https://api.bsky.app/xrpc/app.bsky.feed.getFeed?limit=30&feed=${encodeURIComponent(`at://${did}/app.bsky.feed.generator/${id}`)}`);
+    const posts = feed.map((f) => f.post).filter((p) => p?.uri && !(p.labels || []).length && !p.record?.reply && (p.record?.text || '').trim().length >= 15 && !topicWarnings(p.record.text).length);
+    const community = `Trending: ${t.displayName}`.slice(0, 120);
+    // Stay with the post we already follow, so its numbers can be compared.
+    const old = await db.get("SELECT guid FROM engine_world_items WHERE platform = 'bluesky' AND community = ? ORDER BY id DESC LIMIT 1", community);
+    const words = tokenize(t.displayName);
+    // Likes count most for posts that are really about the trend. A post hardly anyone liked proves nothing.
+    const strength = (p) => { const has = new Set(tokenize(p.record.text)); return p.likeCount * (0.05 + words.filter((w) => has.has(w)).length / Math.max(1, words.length)); };
+    const liked = posts.filter((p) => p.likeCount >= 50);
+    const post = liked.find((p) => p.uri === old?.guid) || liked.sort((a, b) => strength(b) - strength(a))[0];
+    if (!post) return null;
+    return { platform: 'bluesky', guid: post.uri, title: post.record.text, body: `(Trending on Bluesky: ${t.displayName}. ${t.description || ''} ${Number(t.postCount) || 0} posts.)`,
+      url: `https://bsky.app/profile/${post.author?.handle}/post/${String(post.uri).split('/').pop()}`, author: post.author?.displayName || post.author?.handle || '', community, likes: post.likeCount, comments: post.replyCount, at: iso(post.record.createdAt) };
   }));
+  if (wanted.length && found.every((r) => r.status === 'rejected')) throw found[0].reason;
+  return withFollowers(found.map((r) => r.value).filter(Boolean));
 }
 
 async function readYoutube([name, id]) {
@@ -138,6 +178,7 @@ function sourcesFor(settings) {
     ...(settings.redditEnabled ? subs.map((s) => ({ id: `reddit:${s.toLowerCase()}`, platform: 'reddit', everyMin: Math.max(5, Math.ceil((1440 * subs.length) / readsPerDay)), read: readReddit, arg: s })) : []),
     { id: 'hackernews', platform: 'hackernews', everyMin: 5, read: (_a, c) => readHackerNews(c) },
     ...settings.worldKeywords.map((k) => ({ id: `bluesky:${k.toLowerCase()}`, platform: 'bluesky', everyMin: 10, read: readBluesky, arg: k })),
+    { id: 'bluesky-trends', platform: 'bluesky', everyMin: 20, read: readBlueskyTrends },
     ...YOUTUBE.map((c) => ({ id: `youtube:${c[1]}`, platform: 'youtube', everyMin: 20, read: readYoutube, arg: c })),
     { id: 'producthunt', platform: 'producthunt', everyMin: 30, read: readProductHunt },
     ...SEARCHED.map((s) => ({ id: s[0], platform: s[0], everyMin: 15, read: readSearched, arg: s })),
@@ -157,17 +198,23 @@ async function save(db, items, now) {
       const title = String(it.title || '').replace(/\s+\n/g, '\n').trim().slice(0, 1000);
       const at = it.at && it.at <= now + HOUR ? it.at : now;
       if (!url || !title || !it.guid || now - at > KEEP_MS || UNWANTED.test(`${title} ${it.body}`)) continue;
-      const old = await t.get('SELECT id FROM engine_world_items WHERE platform = ? AND guid = ?', it.platform, String(it.guid).slice(0, 700));
+      const old = await t.get('SELECT id, checks FROM engine_world_items WHERE platform = ? AND guid = ?', it.platform, String(it.guid).slice(0, 700));
       if (old) {
-        if (it.likes !== undefined) await t.run('UPDATE engine_world_items SET likes = ?, comments = ? WHERE id = ?', count(it.likes), count(it.comments), old.id);
+        if (it.likes !== undefined) {
+          // One reading an hour is enough to see whether it still speeds up. The newest one always counts.
+          const past = parseJson(old.checks, []);
+          if (past.length > 1 && now - past[past.length - 2][0] < HOUR) past.pop();
+          await t.run('UPDATE engine_world_items SET likes = ?, comments = ?, author_followers = COALESCE(?, author_followers), checks = ? WHERE id = ?', count(it.likes), count(it.comments), Number.isFinite(it.followers) ? it.followers : null, JSON.stringify([...past, [now, count(it.likes) + 2 * count(it.comments)]].slice(-50)), old.id);
+        }
         continue;
       }
       const res = await t.run(
-        `INSERT INTO engine_world_items (platform, guid, work_key, url, title, body, author, community, likes, comments, topics, about_ai, at_ms, seen_ms)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (platform, guid) DO NOTHING`,
+        `INSERT INTO engine_world_items (platform, guid, work_key, url, title, body, author, community, likes, comments, topics, about_ai, at_ms, seen_ms, checks, author_followers)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (platform, guid) DO NOTHING`,
         it.platform, String(it.guid).slice(0, 700), describePost({ tweetUrl: url }).key, url, title, String(it.body || '').trim().slice(0, 1500), String(it.author || '').slice(0, 120), String(it.community || '').slice(0, 120),
         it.likes === undefined ? null : count(it.likes), it.comments === undefined ? null : count(it.comments),
-        JSON.stringify(heyOpenThemesFor(`${title} ${it.body}`).map((x) => x.replace('Hey Open: ', ''))), AI.test(`${title} ${it.body}`) ? 1 : 0, at, now
+        JSON.stringify(heyOpenThemesFor(`${title} ${it.body}`).map((x) => x.replace('Hey Open: ', ''))), AI.test(`${title} ${it.body}`) ? 1 : 0, at, now,
+        JSON.stringify(it.likes === undefined ? [] : [[now, count(it.likes) + 2 * count(it.comments)]]), Number.isFinite(it.followers) ? it.followers : null
       );
       added += Number(res.changes) || 0;
     }

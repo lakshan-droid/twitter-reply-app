@@ -14,15 +14,18 @@ import {
 import { ActivityList } from './ActivityView';
 import { PostMedia } from './PostMedia';
 import { RecreatePanel } from './RecreatePanel';
+import { SuggestedReplies } from './SuggestedReplies';
 import { SuggestionPanel } from './TeamFeedView';
 import { platformInfo } from './FeedParts';
 import { pct, Tabs } from './EngineParts';
 import { AiStatus, isOnX, personas, teamFeed, workKey } from '../utils/engineClient';
 import { postedLabel, timeAgoLabel } from '../utils/postTime';
+import { ReplyBadge, ReplyReasons } from './ReplyChance';
 import {
   AdminSettings,
   ConnectedAccount,
   Persona,
+  ReplyChance,
   TeamMember,
   TweetPost,
 } from '../types';
@@ -63,6 +66,7 @@ const COMMENT_TYPES = [
 
 interface PostDrawerProps {
   post: TweetPost | null;
+  chance?: ReplyChance;
   allPosts: TweetPost[];
   actor: TeamMember;
   teamMembers: TeamMember[];
@@ -95,6 +99,7 @@ interface PostDrawerProps {
 
 export const PostDrawer: React.FC<PostDrawerProps> = ({
   post,
+  chance,
   allPosts,
   actor,
   teamMembers,
@@ -242,10 +247,17 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               {post.text}
             </p>
             <PostMedia post={post} />
+            {post.mediaAbout && <p className="pd-shows"><b>In the {post.media?.[0]?.type === 'photo' ? 'picture' : 'video'}:</b> {post.mediaAbout}</p>}
             <div style={{ fontSize: 12, color: 'var(--muted)' }}>
               {formatCompactNumber(post.likes)} Likes ·{' '}
               {onX ? `${formatCompactNumber(post.reposts)} Reposts · ${formatCompactNumber(post.views)} Views${post.momentum > 1 ? ` · ${formatCompactNumber(post.momentum)} views a minute` : ''}` : `${formatCompactNumber(post.replies)} Comments`}
             </div>
+            {chance && post.status !== 'Replied' && (
+              <div className="pd-chance">
+                <ReplyBadge chance={chance} />
+                <ReplyReasons chance={chance} />
+              </div>
+            )}
             {onX && (post.viralChance != null || post.why) && (
               <div className="pd-chance">
                 {post.isViral != null ? <b>{post.isViral ? 'Went viral' : 'Did not go viral'}</b> : post.viralChance != null && <b>{pct(post.viralChance)} chance to go viral</b>}
@@ -287,13 +299,8 @@ export const PostDrawer: React.FC<PostDrawerProps> = ({
               Written for <b>{post.aiAccount}</b>. {post.aiAccountWhy}
               {!suits && <em> This account is not connected, so pick another one below or connect it under Accounts &amp; Team.</em>}
             </p>}
-            {post.aiSuggestions.map((s, idx) => (
-              <button key={`${post.aiGeneratedAt || ''}-${idx}`} type="button" className="pd-suggestion" disabled={lockedByOther}
-                onClick={() => (post.status === 'Replied' ? setFollowupText(s) : onChangeDraftText(s, suits?.name))}>
-                <small>{post.aiStyles?.[idx] || `Reply ${idx + 1}`}<b>Use</b></small>
-                {s}
-              </button>
-            ))}
+            {post.aiSuggestions.length > 0 && <SuggestedReplies key={`${post.id}:${post.aiGeneratedAt || ''}`} post={post} disabled={lockedByOther || writing}
+              onUse={(text) => { if (post.status === 'Replied') setFollowupText(text); else onChangeDraftText(text, suits?.name); onNotify('Added below. Check it, then send it for approval.'); }} />}
             {post.aiGeneratedAt && post.aiSuggestions.length > 0 && (
               <p className="en-sub">Written by AI at {new Date(post.aiGeneratedAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}. Always read before posting.</p>
             )}

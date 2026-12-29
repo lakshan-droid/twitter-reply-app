@@ -49,6 +49,9 @@ import { Sidebar } from './components/Sidebar';
 import { AtlasOverview } from './components/AtlasOverview';
 import { FeedView } from './components/FeedView';
 import { RegionalTrendsView } from './components/RegionalTrendsView';
+import { FindsCard } from './components/FindsCard';
+import { LiveTrendsCard } from './components/LiveTrendsCard';
+import { DailyView } from './components/DailyView';
 import { PostDrawer } from './components/PostDrawer';
 import { ApprovalQueueView } from './components/ApprovalQueueView';
 import { PostHistoryView } from './components/PostHistoryView';
@@ -66,7 +69,7 @@ import { EngineInsightsView } from './components/EngineInsightsView';
 import { AgentView } from './components/AgentView';
 import { BrainView } from './components/BrainView';
 import { NewsSignalsView } from './components/NewsSignalsView';
-import { AiStatus, applyEngineSync, applyWork, checkOwnPosts, engine, sites as siteApi, EngineSync, isOnX, WatchlistsResponse, workAction, workKey } from './utils/engineClient';
+import { AiStatus, applyEngineSync, applyWork, chanceOf, checkOwnPosts, engine, sites as siteApi, EngineSync, isOnX, WatchlistsResponse, workAction, workKey } from './utils/engineClient';
 import { ConnectedSites, EngineAccount, EngineWatchlist } from './types';
 import { HEYOPEN_ALL_TOPIC } from './utils/heyOpenTopics';
 
@@ -75,13 +78,17 @@ const SECTION_HEADERS: Record<NavPage, { title: string; subtitle: string }> = {
     title: 'Overview & Viral Tweet Workspace',
     subtitle: 'Top stats, pending approvals, and live X links ready for team replies.',
   },
+  'Daily Recommendations': {
+    title: 'Daily Recommendations',
+    subtitle: 'What to post today from each account, and the posts the ideas come from.',
+  },
   Feed: {
     title: 'Ranked Viral Feed',
     subtitle: 'All collected X posts ranked by virality, category, and momentum.',
   },
   'Regional Trends': {
-    title: 'Regional Trending Explore',
-    subtitle: 'Switch between US, India, UK, and Global trending topics & top viral posts.',
+    title: 'Trends',
+    subtitle: 'What is rising right now, and what is trending on X in each region.',
   },
   'Approval Queue': {
     title: 'Approval Queue',
@@ -220,6 +227,7 @@ export function App() {
   });
   const [actorId, setActorId] = useState<number>(0);
   const [activePage, setActivePage] = useState<NavPage>('Overview');
+  const [trendsVersion, setTrendsVersion] = useState(0);
   const [showStats, setShowStats] = useState(false);
   const [viewMode, setViewMode] = useState<ViewMode>('table');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('All');
@@ -328,6 +336,7 @@ export function App() {
     ]);
   const notify = (msg: string) => setToast(msg);
   const viralThreshold = engineSync?.settings.viralThreshold ?? 0.5;
+  const replyChances = engineSync?.replyChances;
 
   // Engine overlay: viral chance + reasons, Claude suggestions, stars, fresh numbers,
   // and new posts the engine found. Cheap (no X reads); every 15 seconds.
@@ -678,7 +687,8 @@ export function App() {
         const ageA = liveAgeMin(a, now);
         const ageB = liveAgeMin(b, now);
         if (sortBy === 'Best right now') {
-          const d = bestNowScore(b, now) - bestNowScore(a, now);
+          const chance = (p: TweetPost) => chanceOf(replyChances, p)?.score ?? -1;
+          const d = chance(b) - chance(a) || bestNowScore(b, now) - bestNowScore(a, now);
           return d !== 0 ? d : ageA - ageB;
         }
         if (sortBy === 'Viral chance') {
@@ -698,7 +708,7 @@ export function App() {
       });
     // nowMs ticks every second; re-sort once a minute so ages and decay stay current.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [posts, activePage, actorId, statusFilter, selectedTopic, sortBy, viralThreshold, postedWithin, Math.floor(nowMs / 60_000)]);
+  }, [posts, replyChances, activePage, actorId, statusFilter, selectedTopic, sortBy, viralThreshold, postedWithin, Math.floor(nowMs / 60_000)]);
 
   // First time a post is opened without suggestions, ask Claude once (if the engine can).
   useEffect(() => {
@@ -1302,6 +1312,10 @@ export function App() {
             </span>
           </div>
 
+          {activePage === 'Daily Recommendations' && (
+            <DailyView posts={posts} chances={replyChances ?? {}} accounts={postingAccounts} paused={adminSettings.pauseAllPosting} isAdmin={actor.role === 'Admin'}
+              onOpenPost={(id) => setDrawerPostId(id)} onNotify={notify} onSaved={refreshEngine} />
+          )}
           {activePage === 'Overview' && (
           <AtlasOverview
             // X numbers only, plus drafts from any site that wait for approval.
@@ -1309,6 +1323,12 @@ export function App() {
             actor={actor}
             teamMembers={teamMembers}
             adminSettings={adminSettings}
+            replyChances={replyChances ?? {}}
+            onSeeBest={() => {
+              setSortBy('Best right now');
+              setStatusFilter('Unclaimed');
+              setActivePage('Feed');
+            }}
             onNavigate={setActivePage}
             onOpenPost={(id) => setDrawerPostId(id)}
             onOpenCommandPalette={() => setCmdOpen(true)}
@@ -1359,6 +1379,7 @@ export function App() {
               localStorage.setItem('xreply-posted-within', v);
             }}
             viralThreshold={viralThreshold}
+            replyChances={replyChances ?? {}}
             selectedRowIds={selectedRowIds}
             onToggleRowCheck={(id) =>
               setSelectedRowIds((prev) => {
@@ -1391,6 +1412,13 @@ export function App() {
         )}
 
         {activePage === 'Regional Trends' && (
+          <div className="lt-page">
+          <FindsCard onChecked={() => setTrendsVersion((n) => n + 1)} accounts={postingAccounts} paused={adminSettings.pauseAllPosting} onNotify={notify} onSaved={refreshEngine} />
+          <LiveTrendsCard version={trendsVersion} onNotify={notify} onOpenPost={(xPostId) => {
+            const found = posts.find((p) => p.xPostId === xPostId);
+            if (found) setDrawerPostId(found.id);
+            return Boolean(found);
+          }} />
           <RegionalTrendsView
             region={regionalRegion}
             onChangeRegion={(r) => {
@@ -1414,6 +1442,7 @@ export function App() {
               setDrawerPostId(id);
             }}
           />
+          </div>
         )}
 
         {activePage === 'Approval Queue' && (
@@ -1529,7 +1558,10 @@ export function App() {
                 .catch((err) => notify(err instanceof Error ? err.message : 'Failed to save threshold'));
             }}
             onNotify={notify}
-            onLearned={() => void refreshEngine()}
+            onLearned={() => refreshEngine()}
+            settings={engineSync?.settings ?? null}
+            budget={engineSync?.budget ?? null}
+            worker={engineSync?.worker ?? null}
           />
         )}
 
@@ -1620,6 +1652,7 @@ export function App() {
 
       <PostDrawer
         post={drawerPost}
+        chance={drawerPost ? chanceOf(replyChances, drawerPost) : undefined}
         allPosts={posts}
         actor={actor}
         teamMembers={teamMembers}

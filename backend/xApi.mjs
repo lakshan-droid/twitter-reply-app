@@ -13,6 +13,7 @@ import {
   heyOpenThemesFor,
 } from './heyopen.mjs';
 
+import { authorKindOf, beatsItsSize } from './engine/criteria.mjs';
 export { HEYOPEN_ALL_TOPIC, HEYOPEN_TOPICS };
 
 export const DEFAULT_WATCHLIST_HANDLES = [
@@ -83,6 +84,7 @@ export const MERGED_TOPICS = [
   ...HEYOPEN_THEMES.filter((t) => t.inAll !== false).map((t) => t.name),
 ];
 
+const FIND_TOPICS = ['Founder posts', 'US politics x crypto, AI, stocks'];
 export const TOPIC_QUERIES = {
   All: '(("claude code" OR codex OR "vibe coding" OR "ai agent" OR OpenClaw OR MCP OR LMArena OR "ARC-AGI" OR "SWE-bench") OR (x402 OR "Nous Research" OR "uncensored ai" OR "open weights")) -is:retweet -is:reply lang:en',
   // Tab 1: AI (12 topics)
@@ -117,6 +119,9 @@ export const TOPIC_QUERIES = {
   'Multimodal AI': '(Veo OR Sora OR "Gemini Omni" OR "Nano Banana" OR Midjourney OR "AI video" OR "voice AI") -is:retweet -is:reply lang:en',
   'Uncensored AI': '("uncensored ai" OR "open weights" OR "local LLM" OR Qwen OR DeepSeek OR Llama OR VeniceAI) -is:retweet -is:reply lang:en',
   Web3: '(x402 OR "ERC-8004" OR "Nous Research" OR Aethir OR Bittensor OR Virtuals OR aixbt OR Solana OR Base) -is:retweet -is:reply lang:en',
+  // What the plan looks for. Chosen by hand only: they are not part of "All", which would cost more.
+  'Founder posts': '("building in public" OR "my startup" OR "my SaaS" OR "first customer" OR "quit my job" OR "I just launched" OR "we just launched" OR "our MRR" OR "bootstrapped") -is:retweet -is:reply lang:en',
+  'US politics x crypto, AI, stocks': '((Trump OR Congress OR Senate OR "White House" OR "executive order" OR tariffs) (crypto OR bitcoin OR stablecoin OR "artificial intelligence" OR OpenAI OR Nvidia OR "stock market")) -is:retweet -is:reply lang:en',
   // Hey Open themes (backend/heyopen.mjs): one query each.
   ...Object.fromEntries(HEYOPEN_THEMES.map((t) => [t.name, `${t.query}${KEYWORD_SUFFIX}`])),
 };
@@ -321,7 +326,7 @@ function relevanceRank(p) {
 const X_API_BASE = (process.env.X_API_BASE_URL || 'https://api.x.com').replace(/\/$/, '');
 const TWEET_FIELDS = 'public_metrics,created_at,author_id,entities,attachments,note_tweet,referenced_tweets,conversation_id,possibly_sensitive';
 // created_at lets the filters skip brand-new (often bot) accounts; extra fields cost nothing.
-const USER_FIELDS = 'name,username,public_metrics,verified,created_at';
+const USER_FIELDS = 'name,username,public_metrics,verified,verified_type,description,created_at';
 // The pictures and videos themselves. They come with the post, so asking for them is no extra read.
 const MEDIA_FIELDS = 'type,url,preview_image_url,width,height,alt_text,variants';
 const TWEET_EXPANSIONS = 'author_id,attachments.media_keys';
@@ -492,7 +497,10 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
           if (reason) return drop(reason);
           if (!heyOpenEngagementOk(candidate)) return drop('low engagement');
         } else {
-          if (views < MIN_POST_VIEWS) {
+          // A small account that does far more than its size is what we look for, unless it is spam or a bot.
+          const small = beatsItsSize({ views, likes, followers })
+            && !heyOpenRejectReason({ text: fullText, handle, authorFollowers: followers, mediaTypes, cashtagCount, hashtagCount, possiblySensitive: tweet.possibly_sensitive }, user, now);
+          if (views < MIN_POST_VIEWS && !small) {
             return drop(`under ${MIN_POST_VIEWS} views`);
           }
           if (keyword && likes < 10) {
@@ -512,7 +520,8 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
           : 'Normal';
 
       const categories = classifyCategories(tweet.text || '', topic);
-      const subtopic = classifySubtopic(tweet.text || '', isHeyOpenTopic(topic) ? '' : topic);
+      // These two are about who writes or the angle, so the text alone would sort them elsewhere.
+      const subtopic = FIND_TOPICS.includes(topic) ? topic : classifySubtopic(tweet.text || '', isHeyOpenTopic(topic) ? '' : topic);
       const heyOpenScore = heyOpenRelevance(heyOpenThemes);
 
       const initials =
@@ -561,6 +570,7 @@ export function mapTweets({ tweets, users, source, priority, topic, existingSet,
         lockUntil: 0,
         // For the learning engine
         authorFollowers: followers,
+        authorKind: authorKindOf(user),
         postedAt: createdAt.toISOString(),
         quotes,
         bookmarks,
